@@ -1,0 +1,462 @@
+"""作成依頼書(1人1ファイルのExcel)の読み取り。
+
+* ファイル名はバラバラでよい。シート名(収支内訳書作成依頼・確定申告書作成依頼・確認用)で見分ける。
+* 隠しシート「確認用」の計算式を「地図」として使い、元のシートの値を直接読む。
+  (客が行を足しても、Excelが確認用の参照を自動でずらすので位置ズレに強い。キャッシュ値に頼らない)
+* 確認用に載っていない入力(11件目以降の物件、勝手に足した行、合計の下に書いた行)を見つけて警告する。
+* 合計は自分で計算し直し、依頼書の合計と違えば警告する。
+"""
+from __future__ import annotations
+
+import datetime as dt
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from openpyxl import load_workbook
+from openpyxl.utils import column_index_from_string, get_column_letter
+
+S1 = "収支内訳書作成依頼"
+S2 = "確定申告書作成依頼"
+CHK = "確認用"
+REQUIRED = {S1, S2, CHK}
+DONATION_PREFIX = "寄付金控除"
+MEDICAL_PREFIX = "医療費控除"
+
+_REF = re.compile(r"(?:'([^']+)'|([^\s'!(),=+&\"]+))?!?\$?([A-Z]{1,3})\$?(\d+)")
+_RANGE = re.compile(r"(?:'([^']+)'!)?\$?([A-Z]{1,3})\$?(\d+):\$?([A-Z]{1,3})\$?(\d+)")
+_SLOT = re.compile(r"^物件\d+$")
+
+
+class Unsupported(Exception):
+    pass
+
+
+def is_blank(v: Any) -> bool:
+    return v is None or (isinstance(v, str) and v.strip() == "")
+
+
+def num(v: Any) -> float:
+    """合計用。空欄・文字(「賃料にて相殺済」など)は0。"""
+    if isinstance(v, bool) or v is None:
+        return 0
+    if isinstance(v, (int, float)):
+        return v
+    s = str(v).replace(",", "").replace("円", "").strip()
+    try:
+        return float(s)
+    except ValueError:
+        return 0
+
+
+def yen(v: Any) -> int:
+    n = num(v)
+    return int(round(n))
+
+
+# ---------------------------------------------------------------- 計算式の評価
+
+class Book:
+    def __init__(self, path: Path):
+        self.path = path
+        self.wf = load_workbook(path)                    # 計算式
+        self.wv = load_workbook(path, data_only=True)    # Excelが保存した値(計算式が読めないときの予備)
+        self.used: set[tuple[str, str]] = set()          # 確認用から参照された元シートのセル
+        self.notes: list[str] = []
+
+    def raw(self, sheet: str, coord: str):
+        return self.wf[sheet][coord].value
+
+    def value(self, sheet: str, coord: str, depth: int = 0):
+        if depth > 20:
+            raise Unsupported("参照が深すぎる")
+        if sheet != CHK:
+            self.used.add((sheet, coord))
+        v = self.raw(sheet, coord)
+        if isinstance(v, str) and v.startswith("="):
+            try:
+                return self.evaluate(sheet, v, depth)
+            except Unsupported:
+                cached = self.wv[sheet][coord].value
+                if cached is None:
+                    self.notes.append(f"{sheet}!{coord} の計算式を読めず、保存値もない: {v[:60]}")
+                return cached
+        return v
+
+    def evaluate(self, sheet: str, formula: str, depth: int):
+        body = formula[1:].strip()
+        m = re.fullmatch(r"IF\((.+?)=(\"\"|0),\"\",(.+)\)", body, flags=re.S)
+        if m:
+            body = m.group(3)
+        return self._expr(sheet, body, depth)
+
+    def _expr(self, sheet: str, e: str, depth: int):
+        e = e.strip()
+        m = re.fullmatch(r"SUM\((.+)\)", e)
+        if m:
+            total = 0
+            for part in m.group(1).split(","):
+                total += sum(num(v) for v in self._range_values(sheet, part.strip(), depth))
+            return total
+        if "&" in e:
+            return "".join("" if is_blank(v) else str(v) for v in (self._atom(sheet, p, depth) for p in e.split("&")))
+        if "+" in e:
+            return sum(num(self._atom(sheet, p, depth)) for p in e.split("+"))
+        return self._atom(sheet, e, depth)
+
+    def _atom(self, sheet: str, a: str, depth: int):
+        a = a.strip()
+        if a.startswith('"') and a.endswith('"'):
+            return a[1:-1]
+        if re.fullmatch(r"-?\d+(\.\d+)?", a):
+            return float(a)
+        m = re.fullmatch(r"(?:'([^']+)'!)?\$?([A-Z]{1,3})\$?(\d+)", a)
+        if not m:
+            raise Unsupported(a)
+        return self.value(m.group(1) or sheet, f"{m.group(2)}{m.group(3)}", depth + 1)
+
+    def _range_values(self, sheet: str, r: str, depth: int):
+        m = re.fullmatch(r"(?:'([^']+)'!)?\$?([A-Z]{1,3})\$?(\d+):\$?([A-Z]{1,3})\$?(\d+)", r)
+        if not m:
+            return [self._atom(sheet, r, depth)]
+        sh = m.group(1) or sheet
+        c1, c2 = column_index_from_string(m.group(2)), column_index_from_string(m.group(4))
+        out = []
+        for row in range(int(m.group(3)), int(m.group(5)) + 1):
+            for col in range(c1, c2 + 1):
+                out.append(self.value(sh, f"{get_column_letter(col)}{row}", depth + 1))
+        return out
+
+    def chk(self, row: int, col: int):
+        return self.value(CHK, f"{get_column_letter(col)}{row}")
+
+
+# ---------------------------------------------------------------- 依頼書のデータ
+
+@dataclass
+class Irai:
+    path: Path
+    folder: str
+    kind_text: str = ""                     # 申込方法(例: 「２．青色申告」)
+    bukken: list[dict] = field(default_factory=list)     # 物件情報(枠番号 slot 付き)
+    income: list[dict] = field(default_factory=list)     # 収入金額
+    costs: list[dict] = field(default_factory=list)      # 租税公課・管理費等
+    loans: list[dict] = field(default_factory=list)      # 借入金利子
+    repair_total: int = 0                   # 内装・修繕費 合計
+    misc_total: int = 0                     # 交通費・雑費 合計
+    basic: dict = field(default_factory=dict)            # 署名日〜生年月日
+    gensen: dict = field(default_factory=dict)           # 源泉徴収票(1枚目)
+    gensen_other: list[dict] = field(default_factory=list)
+    family: list[dict] = field(default_factory=list)
+    refund: dict = field(default_factory=dict)
+    etax_id: str = ""
+    yotei: Any = None
+    donations: list[dict] = field(default_factory=list)
+    medical: list[dict] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def is_blue(self) -> bool:
+        return "青色" in self.kind_text
+
+    @property
+    def name(self) -> str:
+        return f"{_s(self.basic.get('姓'))}　{_s(self.basic.get('名'))}".strip("　")
+
+    def kessan_values(self) -> dict[str, int]:
+        """決算書(損益計算書)の画面入力に使う金額。"""
+        land = {b["slot"]: num(b.get("利息の土地割合")) for b in self.bukken}
+        by_name = {_s(b.get("物件名")) + _s(b.get("部屋番号")): b["slot"] for b in self.bukken}
+        land_interest = 0.0
+        for ln in self.loans:
+            ratio = _land_ratio(land.get(by_name.get(_s(ln.get("物件名")).replace(" ", ""), -1), 0))
+            land_interest += num(ln.get("借入金利息")) * ratio
+        return {
+            "賃貸料": yen(sum(num(i.get("年間合計賃料")) for i in self.income)),
+            "礼金・権利金・更新料": yen(sum(num(i.get("礼金")) + num(i.get("更新料")) for i in self.income)),
+            "租税公課": yen(sum(num(c.get("不動産取得税")) + num(c.get("固都税")) for c in self.costs)),
+            "損害保険料": yen(sum(num(c.get("損害保険")) for c in self.costs)),
+            "修繕費": self.repair_total,
+            "借入金利子": yen(sum(num(ln.get("借入金利息")) for ln in self.loans)),
+            "保証料・保険料等": yen(sum(num(ln.get("保証料")) + num(ln.get("保険料")) + num(ln.get("その他"))
+                                   for ln in self.loans)),
+            "管理費": yen(sum(num(c.get("管理費、修繕積立金")) + num(c.get("賃貸管理手数料")) for c in self.costs)),
+            "交通費・雑費": self.misc_total,
+            "土地等を取得するための負債の利子": yen(land_interest),
+        }
+
+
+def _s(v) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    return str(v).strip()
+
+
+def _land_ratio(v: float) -> float:
+    return v / 100 if v > 1 else v   # 「30」でも「0.3」でも30%とみなす
+
+
+# ---------------------------------------------------------------- 確認用シートの読み取り
+
+def _find_row(ws, label: str, start: int = 1) -> int:
+    for r in range(start, ws.max_row + 1):
+        a = ws.cell(r, 1).value
+        if isinstance(a, str) and a.strip().startswith(label):
+            return r
+    raise KeyError(label)
+
+
+def _read_slots(book: Book, title_row: int) -> list[dict]:
+    """見出し行の次が列名、その下に「物件1」「物件2」…の枠が並ぶ表を読む。空の枠は飛ばす。"""
+    ws = book.wf[CHK]
+    hr = title_row + 1
+    headers = {}
+    for c in range(2, ws.max_column + 1):
+        h = ws.cell(hr, c).value
+        if isinstance(h, str) and h.strip():
+            headers[c] = re.sub(r"\s+", "", h)
+    out = []
+    r = hr + 1
+    while isinstance(ws.cell(r, 1).value, str) and _SLOT.match(ws.cell(r, 1).value.strip()):
+        rec = {name: book.chk(r, c) for c, name in headers.items()}
+        rec = {k: (None if is_blank(v) else v) for k, v in rec.items()}
+        if any(v is not None for k, v in rec.items() if k != "物件名"):
+            rec["slot"] = int(ws.cell(r, 1).value.strip()[2:])
+            out.append(rec)
+        r += 1
+    return out
+
+
+def _read_kv(book: Book, r0: int, r1: int) -> dict:
+    ws = book.wf[CHK]
+    out = {}
+    for r in range(r0, r1 + 1):
+        a = ws.cell(r, 1).value
+        if not (isinstance(a, str) and a.strip()) or (isinstance(a, str) and a.startswith("=")):
+            continue
+        key = re.sub(r"\s+", "", a)
+        if key in out:
+            continue
+        out[key] = book.chk(r, 2)
+        c = ws.cell(r, 3).value
+        if isinstance(c, str) and c.strip() and not c.startswith("="):
+            out[key + "_" + re.sub(r"[\s()()]", "", c)] = book.chk(r, 4)
+    return out
+
+
+def read_irai(path: Path, folder: str = "") -> Irai:
+    book = Book(path)
+    ws = book.wf[CHK]
+    it = Irai(path=path, folder=folder or path.parent.name)
+    it.kind_text = _s(book.chk(_find_row(ws, "【 申込方法 】"), 2))
+    it.bukken = _read_slots(book, _find_row(ws, "【物件情報"))
+    it.income = _read_slots(book, _find_row(ws, "【収入金額】"))
+    it.costs = _read_slots(book, _find_row(ws, "租税公課、管理費等"))
+    it.loans = _read_slots(book, _find_row(ws, "【借入金利子】"))
+    it.repair_total = yen(book.chk(_find_row(ws, "【内装・修繕費】") + 1, 2))
+    it.misc_total = yen(book.chk(_find_row(ws, "【交通費・雑費】") + 1, 2))
+    r_sign = _find_row(ws, "署名日")
+    it.basic = _read_kv(book, r_sign, _find_row(ws, "●2025依頼シート（確定申告書）") - 1)
+    r_g = _find_row(ws, "【源泉徴収票】")
+    r_go = _find_row(ws, "上記以外の源泉徴収票")
+    it.gensen = _read_kv(book, r_g + 1, r_go - 1)
+    for r in range(r_go + 2, _find_row(ws, "【扶養控除】")):
+        rec = {re.sub(r"\s+", "", ws.cell(r_go + 1, c).value): book.chk(r, c)
+               for c in range(1, 8) if isinstance(ws.cell(r_go + 1, c).value, str)}
+        if any(not is_blank(v) for v in rec.values()):
+            it.gensen_other.append(rec)
+    r_f = _find_row(ws, "【扶養控除】")
+    fh = {c: re.sub(r"\s+", "", ws.cell(r_f + 1, c).value) for c in range(2, 12)
+          if isinstance(ws.cell(r_f + 1, c).value, str)}
+    r = r_f + 2
+    while not str(ws.cell(r, 1).value or "").startswith("Ⓖ") and r < r_f + 20:
+        rec = {name: book.chk(r, c) for c, name in fh.items()}
+        if any(not is_blank(v) for v in rec.values()):
+            rec["区分"] = _s(ws.cell(r, 1).value)
+            it.family.append(rec)
+        r += 1
+    r_rf = _find_row(ws, "還付金の振込先")
+    it.refund = {k: book.chk(r_rf, c) for k, c in (("金融機関名", 2), ("支店名", 3), ("預金種類", 4), ("口座番号", 5))}
+    it.etax_id = _s(book.chk(_find_row(ws, "e-TaxID 利用者識別番号"), 2))
+    it.yotei = book.chk(_find_row(ws, "予定納税額"), 2)
+
+    for sn in book.wf.sheetnames:
+        if sn.startswith(DONATION_PREFIX):
+            it.donations = _read_list(book, sn, {"日": "支払日", "寄附先": "寄附先", "金額": "寄附金額"})
+        elif sn.startswith(MEDICAL_PREFIX):
+            it.medical = _read_list(book, sn, {"氏名": "氏名", "名称": "支払先", "内容": "内容",
+                                               "補": "補填", "医療費": "医療費"})
+    it.warnings.extend(check_unmapped(book))
+    it.warnings.extend(check_totals(book, it))
+    it.warnings.extend(book.notes)
+    return it
+
+
+def _read_list(book: Book, sheet: str, keys: dict) -> list[dict]:
+    """寄付金・医療費: 「NO」の見出し行の下を、金額の入った行だけ読む。行が足されていても最後まで読む。"""
+    ws = book.wf[sheet]
+    hr = next(r for r in range(1, 15) if _s(ws.cell(r, 1).value).upper() == "NO")
+    cols = {}
+    for c in range(2, ws.max_column + 1):
+        h = re.sub(r"\s+", "", _s(ws.cell(hr, c).value))
+        for kw, name in keys.items():
+            if kw in h and name not in cols.values() and not (name == "医療費" and "補" in h):
+                cols[c] = name
+                break
+    amount = next(c for c, n in cols.items() if n in ("寄附金額", "医療費"))
+    out = []
+    for r in range(hr + 1, ws.max_row + 1):
+        rec = {n: book.value(sheet, f"{get_column_letter(c)}{r}") for c, n in cols.items()}
+        if num(rec[cols[amount]]) == 0:
+            continue
+        rec["行"] = r
+        out.append(rec)
+    return out
+
+
+# ---------------------------------------------------------------- 取りこぼしの確認
+
+SECTIONS_S1 = ["【物件情報】", "【収入金額】", "【管理費等】", "【租税公課", "【借入金利子】",
+               "【内装・修繕費】", "【交通費】", "【雑費】"]
+LIST_SECTIONS = {"【内装・修繕費】", "【交通費】", "【雑費】"}   # 明細を自分で合計し直す欄
+
+
+def _sections(ws) -> list[tuple[str, int, int]]:
+    heads = []
+    for r in range(1, ws.max_row + 1):
+        a = _s(ws.cell(r, 1).value)
+        if a.startswith("【"):
+            heads.append((a, r))
+    sign = next((r for r in range(1, ws.max_row + 1) if _s(ws.cell(r, 2).value).startswith("署名日")), ws.max_row + 1)
+    out = []
+    for i, (name, r) in enumerate(heads):
+        end = heads[i + 1][1] - 1 if i + 1 < len(heads) else sign - 2
+        out.append((name, r, end))
+    return out
+
+
+def _header_row(ws, r0: int, r1: int) -> int | None:
+    for r in range(r0, r1 + 1):
+        vals = [ws.cell(r, c).value for c in range(3, ws.max_column + 1)]
+        if sum(1 for v in vals if isinstance(v, str) and v.strip() and not v.startswith("=")) >= 2 \
+                and not any(isinstance(v, (int, float)) for v in vals):
+            # 2行見出し(借入金利子)は次の行も見出し
+            nxt = [ws.cell(r + 1, c).value for c in range(3, ws.max_column + 1)]
+            nxt_all = [ws.cell(r + 1, c).value for c in range(2, ws.max_column + 1)]
+            if (sum(1 for v in nxt if isinstance(v, str) and v.strip()) >= 2
+                    and not any(isinstance(v, (int, float, dt.date)) for v in nxt_all)
+                    and not _SLOT.match(_s(ws.cell(r + 1, 2).value))):
+                return r + 1
+            return r
+    return None
+
+
+def check_unmapped(book: Book) -> list[str]:
+    """表の欄(物件・収入・管理費・租税・借入)で、確認用から参照されていない入力を探す。"""
+    ws = book.wf[S1]
+    out = []
+    for name, r0, r1 in _sections(ws):
+        if not any(name.startswith(s) for s in SECTIONS_S1) or any(name.startswith(s) for s in LIST_SECTIONS):
+            continue
+        hr = _header_row(ws, r0 + 1, r1)
+        if hr is None:
+            continue
+        name_cols = {c for c in range(3, ws.max_column + 1)
+                     if re.sub(r"\s+", "", _s(ws.cell(hr, c).value)) == "物件名"}  # 物件名は物件情報から引く
+        for r in range(hr + 1, r1 + 1):
+            label = _s(ws.cell(r, 2).value)
+            if label == "合計":
+                continue
+            for c in range(3, ws.max_column + 1):
+                if c in name_cols:
+                    continue
+                v = ws.cell(r, c).value
+                if is_blank(v) or (isinstance(v, str) and (v.startswith("=") or v.strip() in ("入力不要", "賃料にて相殺済"))):
+                    continue
+                coord = f"{get_column_letter(c)}{r}"
+                if (S1, coord) not in book.used:
+                    out.append(f"確認用に載っていない入力: {S1}!{coord}({name.split('】')[0].strip('【')} {label})")
+    return out
+
+
+def check_totals(book: Book, it: Irai) -> list[str]:
+    """内装・修繕費、交通費、雑費: 明細をすべて足し直し、依頼書の合計と比べる。合計の下に書かれた行も拾う。"""
+    ws = book.wf[S1]
+    out = []
+    sums = {}
+    for name, r0, r1 in _sections(ws):
+        key = next((s for s in LIST_SECTIONS if name.startswith(s)), None)
+        if not key:
+            continue
+        hr = _header_row(ws, r0 + 1, r1)
+        amount_col = next((c for c in range(3, ws.max_column + 1) if _s(ws.cell(hr, c).value) == "金額"), None)
+        if amount_col is None:
+            out.append(f"{name}: 「金額」の列が見つからない")
+            continue
+        total_row = next((r for r in range(hr + 1, r1 + 1)
+                          if any(_s(ws.cell(r, c).value) == "合計" for c in range(2, amount_col))), None)
+        s = 0
+        for r in range(hr + 1, r1 + 1):
+            if r == total_row:
+                continue
+            v = book.value(S1, f"{get_column_letter(amount_col)}{r}")
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                s += v
+                if total_row and r > total_row:
+                    out.append(f"{name.strip('【】')}: 合計の下に入力がある({S1}!{get_column_letter(amount_col)}{r})")
+        sums[key] = yen(s)
+    if "【内装・修繕費】" in sums and sums["【内装・修繕費】"] != it.repair_total:
+        out.append(f"内装・修繕費: 明細の合計 {sums['【内装・修繕費】']:,} ≠ 依頼書の合計 {it.repair_total:,}")
+    misc = sums.get("【交通費】", 0) + sums.get("【雑費】", 0)
+    if misc != it.misc_total:
+        out.append(f"交通費・雑費: 明細の合計 {misc:,} ≠ 依頼書の合計 {it.misc_total:,}")
+    names = {_s(b.get("物件名")) + _s(b.get("部屋番号")) for b in it.bukken}
+    for ln in it.loans:
+        n = _s(ln.get("物件名")).replace(" ", "")
+        if n and n not in names and num(ln.get("借入金利息")):
+            out.append(f"借入金の物件名「{n}」が物件情報にない(土地割合が使えない)")
+    return out
+
+
+# ---------------------------------------------------------------- フォルダの探索
+
+def find_irai_files(root: Path) -> dict[str, list[Path]]:
+    """root の下の「個人名フォルダ」ごとに、依頼書らしいExcelを集める(ファイル名は問わない)。"""
+    found: dict[str, list[Path]] = {}
+    for p in sorted(root.rglob("*")):
+        if p.suffix.lower() not in (".xlsx", ".xlsm") or p.name.startswith("~$"):
+            continue
+        rel = p.relative_to(root)
+        person = rel.parts[0] if len(rel.parts) > 1 else p.stem
+        try:
+            wb = load_workbook(p, read_only=True)
+            ok = REQUIRED <= set(wb.sheetnames)
+            wb.close()
+        except Exception:
+            ok = False
+        if ok:
+            found.setdefault(person, []).append(p)
+        else:
+            found.setdefault(person, [])
+    return found
+
+
+# ---------------------------------------------------------------- 和暦
+
+ERAS = [(dt.date(2019, 5, 1), "令和"), (dt.date(1989, 1, 8), "平成"), (dt.date(1926, 12, 25), "昭和"),
+        (dt.date(1912, 7, 30), "大正")]
+
+
+def wareki(v) -> str:
+    if isinstance(v, dt.datetime):
+        v = v.date()
+    if not isinstance(v, dt.date):
+        return _s(v)
+    for start, name in ERAS:
+        if v >= start:
+            y = v.year - start.year + 1
+            return f"{name}{y}年{v.month}月{v.day}日"
+    return v.isoformat()

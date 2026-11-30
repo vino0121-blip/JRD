@@ -10,8 +10,10 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 
-from .classify import load_plan
-from .common import CLEAR, KEEP, BlankNeedsRule, Config, DataError, load_people, resolve, to_text, to_yen
+from pathlib import Path
+
+from .common import CLEAR, KEEP, Config, DataError, read_csv_auto, resolve, to_yen
+from .irai import read_irai
 from .drivers import Abort
 from .progress import Progress
 
@@ -42,6 +44,10 @@ def precheck(cfg: Config, form: dict, row: dict, carry: bool) -> list[tuple[dict
     vals = []
     errs = []
     for f in form["fields"]:
+        if "text" in f:   # 科目名など決まった文字(金額があるときだけ)
+            dep = f.get("only_if")
+            vals.append((f, f["text"] if not dep or row.get(dep) else None))
+            continue
         try:
             vals.append((f, resolve(cfg, row, f["from"], "yen", carry, f.get("on_blank"))))
         except DataError as e:
@@ -107,9 +113,22 @@ def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, nam
     return status if not opts.skip_save else "entered_not_saved"
 
 
+def load_plan(cfg: Config) -> list[dict]:
+    path = cfg.out_dir / "plan.csv"
+    if not path.exists():
+        raise DataError("out/plan.csv がありません。先に batch を実行してください")
+    return read_csv_auto(path, "utf-8-sig")
+
+
+def person_values(path: str) -> dict:
+    """依頼書から決算書の金額を取る。0円は「空欄」とみなす(繰越の人は前年の値を残す)。"""
+    it = read_irai(Path(path))
+    if it.warnings:
+        raise DataError("依頼書に警告あり: " + " / ".join(it.warnings))
+    return {k: (v if v else None) for k, v in it.kessan_values().items()}
+
+
 def run(cfg: Config, driver, opts: RunOptions) -> RunResult:
-    _, people = load_people(cfg)
-    rows = {to_text(p.get(cfg.col("id"))): p for p in people}
     prog = Progress(cfg.out_dir / opts.progress_file)
     res = RunResult()
     targets = [r for r in load_plan(cfg) if r["決算書キー"]]
@@ -136,11 +155,9 @@ def run(cfg: Config, driver, opts: RunOptions) -> RunResult:
         count += 1
         carry = r["繰越有無"] == "あり"
         form = cfg.kessan[r["決算書キー"]]
-        row = rows.get(pid)
         t0 = time.time()
         try:
-            if row is None:
-                raise DataError("Excelに行がない(plan.csv が古い可能性。classify をやり直す)")
+            row = person_values(r["ファイル"])
             vals = precheck(cfg, form, row, carry)
         except DataError as e:
             prog.record(pid, "skipped_precheck", name=name, error=str(e))

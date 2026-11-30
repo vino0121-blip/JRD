@@ -1,4 +1,4 @@
-"""共通処理: 設定読み込み・Excel読み込み・値の変換・空欄ルール・CSV書き出し。"""
+"""共通処理: 設定読み込み・値の変換・空欄ルール・一覧CSVの書き出し。"""
 from __future__ import annotations
 
 import csv
@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from openpyxl import load_workbook
 
 
 class DataError(ValueError):
@@ -23,14 +22,13 @@ class DataError(ValueError):
 class Config:
     root: Path
     settings: dict
-    import_fields: dict
     kessan: dict
 
     @classmethod
     def load(cls, config_dir: str | Path = "config", root: str | Path = ".") -> "Config":
         d = Path(config_dir)
         read = lambda n: yaml.safe_load((d / n).read_text(encoding="utf-8"))
-        return cls(Path(root), read("settings.yaml"), read("import_fields.yaml"), read("kessan_fields.yaml"))
+        return cls(Path(root), read("settings.yaml"), read("kessan_fields.yaml"))
 
     def path(self, p: str) -> Path:
         p = Path(p)
@@ -42,36 +40,6 @@ class Config:
         d.mkdir(parents=True, exist_ok=True)
         return d
 
-    def col(self, key: str) -> str:
-        return self.settings["columns"][key]
-
-
-# ---------------------------------------------------------------- Excel
-
-def read_rows(path: Path, sheet: str, header_row: int = 1) -> tuple[list[str], list[dict]]:
-    """1行=1人として dict のリストを返す。'_row' にExcelの行番号を入れる。"""
-    wb = load_workbook(path, read_only=True, data_only=True)
-    if sheet not in wb.sheetnames:
-        raise DataError(f"シート '{sheet}' がありません(あるシート: {wb.sheetnames})")
-    it = wb[sheet].iter_rows(min_row=header_row, values_only=True)
-    headers = [str(h).strip() if h is not None else "" for h in next(it)]
-    dups = {h for h in headers if h and headers.count(h) > 1}
-    if dups:
-        raise DataError(f"列名が重複しています: {sorted(dups)}")
-    rows = []
-    for i, r in enumerate(it, start=header_row + 1):
-        if all(is_blank(v) for v in r):
-            continue
-        row = {h: v for h, v in zip(headers, r) if h}
-        row["_row"] = i
-        rows.append(row)
-    wb.close()
-    return headers, rows
-
-
-def load_people(cfg: Config) -> tuple[list[str], list[dict]]:
-    x = cfg.settings["excel"]
-    return read_rows(cfg.path(x["path"]), x["sheet"], x.get("header_row", 1))
 
 
 # ---------------------------------------------------------------- 値の変換
@@ -168,24 +136,13 @@ class BlankNeedsRule(DataError):
         self.column = column
 
 
-def csv_value(v: Any, typ: str) -> str:
-    """CSV に書く文字列。KEEP は空欄(=達人側の挙動次第。要確認)、CLEAR は金額なら0。"""
-    if v is None or v is KEEP or v == KEEP:
-        return ""
-    if v == CLEAR:
-        return "0" if typ == "yen" else ""
-    return str(v)
-
-
 # ---------------------------------------------------------------- CSV
 
-def write_csv(cfg: Config, name: str, header: list[str], rows: list[list], *, for_import: bool = False) -> Path:
-    """for_import=True は達人に取り込ませる形式(設定の文字コード・改行)。それ以外は確認用(Excelで開けるUTF-8 BOM付き)。"""
-    o = cfg.settings["output"]
-    enc = o["encoding"] if for_import else "utf-8-sig"
+def write_csv(cfg: Config, name: str, header: list[str], rows: list[list]) -> Path:
+    """確認用の一覧(Excelで開けるUTF-8 BOM付き)。"""
     path = cfg.out_dir / name
-    with open(path, "w", encoding=enc, errors="strict", newline="") as f:
-        w = csv.writer(f, lineterminator=o["newline"] if for_import else "\r\n")
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f, lineterminator="\r\n")
         w.writerow(header)
         w.writerows(rows)
     return path

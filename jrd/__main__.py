@@ -1,6 +1,5 @@
 """使い方:
-  python -m jrd classify                    人ごとの判定 → out/plan.csv
-  python -m jrd convert                     取り込み用CSV → out/import_wide.csv, out/import_long.csv
+  python -m jrd batch                       依頼書を全部読む → out/依頼書一覧.csv、達人CSV(out/import/)、out/plan.csv
   python -m jrd input --dry-run --limit 4   決算書の画面入力(--dry-run は押すキーを表示するだけ)
   python -m jrd status                      画面入力の進み具合
 """
@@ -24,8 +23,7 @@ def main(argv=None) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", default="config")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("classify")
-    sub.add_parser("convert")
+    sub.add_parser("batch")
     sub.add_parser("status")
     g = sub.add_parser("input")
     g.add_argument("--dry-run", action="store_true", help="キーを押さず、押す予定のキーを表示する")
@@ -41,12 +39,9 @@ def main(argv=None) -> int:
     cfg = Config.load(a.config)
 
     try:
-        if a.cmd == "classify":
-            from .classify import classify
-            print(json.dumps(classify(cfg), ensure_ascii=False, indent=2))
-        elif a.cmd == "convert":
-            from .convert import convert_all
-            print(json.dumps(convert_all(cfg), ensure_ascii=False, indent=2))
+        if a.cmd == "batch":
+            from .batch import run_batch
+            print(json.dumps(run_batch(cfg), ensure_ascii=False, indent=2))
         elif a.cmd == "status":
             print(json.dumps(Progress(cfg.out_dir / "progress.jsonl").summary(), ensure_ascii=False, indent=2))
         elif a.cmd == "input":

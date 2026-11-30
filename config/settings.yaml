@@ -1,42 +1,28 @@
-# 全体設定。【要確認】と書いた箇所は、所得税の達人の仕様・実際のExcelに合わせて書き換える。
+# 全体設定。【要確認】は実物に合わせて書き換える。
 
-excel:
-  path: data/input.xlsx        # 申告データのExcel(個人情報。data/ はgit管理外)
-  sheet: 申告データ
-  header_row: 1                # 列名が書かれている行
-
-columns:
-  id: 顧客コード                # 1人を特定するキー(重複不可)
-  name: 氏名
-  kind: 決算書種類              # 値は kinds の値のどれか
-  carryover: 繰越有無           # classify が判定して plan.csv に書く(Excelに無くてもよい)
-
-kinds:                         # 決算書種類の値 → 内部キー(config/kessan_fields.yaml のキー)
-  青色: blue
-  収支内訳書: shushi
+irai:
+  # 個人名フォルダが並ぶフォルダ(その下のExcelを、ファイル名に関係なく依頼書として探す)
+  # Windowsの例: C:/Users/omotsuna/OneDrive - 税理士法人つなぐ/★個人フォルダー/高橋/JRD/依頼書
+  root: data/依頼書
+  # 任意: フォルダ名と事業者コードの対応表(列: フォルダ名,事業者コード)。無い人は氏名で達人の一覧と照合
+  code_map: data/顧客コード対応.csv
 
 # 所得税の達人から書き出した「既にいる人の一覧」【要確認: 書き出せる列名】
 existing_list:
   path: data/tatsujin_existing.csv
   encoding: auto               # auto = utf-8-sig → cp932 の順に試す
-  id_column: 顧客コード
-  name_column: 氏名
+  id_column: 事業者コード
+  name_column: 事業者名
 
 output:
   dir: out
-  encoding: cp932              # 【要確認】達人の取り込み文字コード(cp932=Shift_JIS系 / utf-8-sig)
-  newline: "\r\n"
-  date_format: "%Y/%m/%d"      # 【要確認】達人の日付形式(和暦が必要なら別途対応)
+  date_format: "%Y/%m/%d"
 
-# 繰り越しありの人で、Excelのセルが空欄だったときの扱い
+# 繰り越しありの人で、依頼書が空欄(0円)だったときの扱い
 # 【決定 2026-11-30】空欄の項目には何も入力しない = 前年から繰り越されている値をそのまま残す
-#   ・個人情報(氏名・住所など): 空欄なら前年の値を引き継ぐ
-#   ・収入・経費: 空欄なら手を付けない(繰越で残っている数字はそのまま)
-# 選べる値:
 #   keep  : 前期の値を残す(画面入力ではその項目を飛ばす)  ← 現在の設定
 #   clear : 空欄/0 にする(画面入力では既存の値を消す)
-#   error : 処理せず、要確認リスト(out/review_blanks.csv)に出す
-# Excelのセルに下の目印を入れれば、その1セルだけ扱いを変えられる(例: 前年はあったが今年は0にしたい → "-")。
+#   error : 処理せず止める
 blank_policy:
   carryover: keep
   keep_marker: "前期"
