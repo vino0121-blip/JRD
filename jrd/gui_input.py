@@ -1,0 +1,168 @@
+"""決算書の画面入力(所得税の達人)。
+
+1人ずつ: 事前チェック → 画面を開く(繰越=既存を開く / 新規=枠を作る) → Tabで項目を移動しながら入力
+        → 画面の合計とExcelを突き合わせ → 保存 → ログに記録
+既定では1人でもエラーが出たら全体を止める(--keep-going で次の人へ進む)。
+完了した人はログに残るので、もう一度実行すると続きから再開する。
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+
+from .classify import load_plan
+from .common import CLEAR, KEEP, BlankNeedsRule, Config, DataError, load_people, resolve, to_text, to_yen
+from .drivers import Abort
+from .progress import Progress
+
+
+@dataclass
+class RunOptions:
+    only: set[str] | None = None      # この顧客コードだけ
+    kind: str | None = None           # blue / shushi だけ
+    carry: str | None = None          # あり / なし だけ
+    limit: int | None = None          # 何人まで(試運転用)
+    keep_going: bool = False
+    skip_save: bool = False           # 入力だけして保存しない(画面確認用)
+    retry: set[str] = field(default_factory=set)
+    progress_file: str = "progress.jsonl"  # 入力途中で止まった人を、画面を確認したうえでやり直す
+
+
+@dataclass
+class RunResult:
+    done: list[str] = field(default_factory=list)
+    unverified: list[str] = field(default_factory=list)
+    failed: list[tuple[str, str]] = field(default_factory=list)
+    skipped_done: int = 0
+    aborted: str | None = None
+
+
+def precheck(cfg: Config, form: dict, row: dict, carry: bool) -> list[tuple[dict, object]]:
+    """入力値を全部先に解決し、Excel内の計算を確かめる。だめなら DataError(画面には触らない)。"""
+    vals = []
+    errs = []
+    for f in form["fields"]:
+        try:
+            vals.append((f, resolve(cfg, row, f["from"], "yen", carry, f.get("on_blank"))))
+        except DataError as e:
+            errs.append(str(e))
+    cs = form.get("check_sum")
+    if cs and not errs:
+        try:
+            num = lambda c: 0 if row.get(c) in (None, "") or str(row.get(c)).strip() in ("-",) else to_yen(row[c])
+            calc = sum(num(c) for c in cs.get("plus", [])) - sum(num(c) for c in cs.get("minus", []))
+            want = num(cs["equals"])
+            if calc != want:
+                errs.append(f"Excel内の計算が合わない: 計算={calc:,} / {cs['equals']}={want:,}")
+        except DataError as e:
+            errs.append(f"検算できない: {e}")
+    if errs:
+        raise DataError(" / ".join(errs))
+    return vals
+
+
+def run_steps(driver, steps: list[dict], ctx: dict):
+    for s in steps or []:
+        if "keys" in s:
+            driver.keys(s["keys"])
+        elif "type" in s:
+            driver.type(s["type"].format(**ctx))
+        elif "wait" in s:
+            driver.wait(float(s["wait"]))
+        elif "expect_title" in s:
+            driver.expect_title(s["expect_title"].format(**ctx))
+        else:
+            raise ValueError(f"不明な操作: {s}")
+
+
+def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, name: str, carry: bool,
+                 opts: RunOptions) -> str:
+    app = cfg.kessan["app"]
+    ctx = {"id": pid, "name": name}
+    run_steps(driver, form["open_existing"] if carry else form["create_new"], ctx)
+    run_steps(driver, form.get("goto_form"), ctx)
+    for f, v in vals:
+        for _ in range(int(f.get("tabs_before", 1))):
+            driver.keys("{TAB}")
+        if v is None or v == KEEP:
+            continue  # 何も押さない=画面の値をそのまま残す
+        driver.keys(app["select_existing_keys"])
+        if v == CLEAR:
+            driver.keys(app["clear_keys"])
+        else:
+            driver.type(str(v))
+        driver.wait(app.get("after_type_wait", 0))
+
+    status = "unverified"
+    total = form.get("total") or {}
+    shown = driver.read_control(total.get("control"), pid)
+    if shown is not None:
+        want = to_yen(row.get(total["excel"]))
+        got = to_yen(shown)
+        if got != want:
+            raise DataError(f"画面の合計 {got:,} ≠ Excel {want:,}(保存していません)")
+        status = "done"
+    if not opts.skip_save:
+        run_steps(driver, form.get("save"), ctx)
+    return status if not opts.skip_save else "entered_not_saved"
+
+
+def run(cfg: Config, driver, opts: RunOptions) -> RunResult:
+    _, people = load_people(cfg)
+    rows = {to_text(p.get(cfg.col("id"))): p for p in people}
+    prog = Progress(cfg.out_dir / opts.progress_file)
+    res = RunResult()
+    targets = [r for r in load_plan(cfg) if r["決算書キー"]]
+    if opts.only:
+        targets = [r for r in targets if r["顧客コード"] in opts.only]
+    if opts.kind:
+        targets = [r for r in targets if r["決算書キー"] == opts.kind]
+    if opts.carry:
+        targets = [r for r in targets if r["繰越有無"] == opts.carry]
+
+    count = 0
+    for r in targets:
+        pid, name = r["顧客コード"], r["氏名"]
+        if prog.is_done(pid):
+            res.skipped_done += 1
+            continue
+        if prog.touched_unfinished(pid) and pid not in opts.retry:
+            res.aborted = (f"{pid}: 前回、入力の途中で止まっています(状態: {prog.last[pid]['status']})。"
+                           f"達人の画面でこの人の状態を確認し、--retry {pid} を付けて再実行してください"
+                           "(新規の人は枠が作られている可能性があります)")
+            break
+        if opts.limit is not None and count >= opts.limit:
+            break
+        count += 1
+        carry = r["繰越有無"] == "あり"
+        form = cfg.kessan[r["決算書キー"]]
+        row = rows.get(pid)
+        t0 = time.time()
+        try:
+            if row is None:
+                raise DataError("Excelに行がない(plan.csv が古い可能性。classify をやり直す)")
+            vals = precheck(cfg, form, row, carry)
+        except DataError as e:
+            prog.record(pid, "skipped_precheck", name=name, error=str(e))
+            res.failed.append((pid, f"事前チェック: {e}"))
+            if not opts.keep_going:
+                res.aborted = f"{pid}: 事前チェックで停止 → {e}"
+                break
+            continue  # 画面に触っていないので、次の人に進んでも安全
+        try:
+            status = input_person(cfg, driver, form, vals, row, pid, name, carry, opts)
+            prog.record(pid, status, name=name, kind=r["決算書キー"], carry=r["繰越有無"],
+                        seconds=round(time.time() - t0, 1))
+            (res.done if status == "done" else res.unverified).append(pid)
+        except Abort as e:
+            prog.record(pid, "aborted", name=name, error=str(e))
+            res.aborted = f"{pid}: {e}"
+            break
+        except Exception as e:  # 画面入力の途中で失敗 → 画面の状態が不明なので必ず止める
+            shot = cfg.out_dir / f"error_{pid}.png"
+            driver.screenshot(shot)
+            prog.record(pid, "error", name=name, error=f"{type(e).__name__}: {e}")
+            res.failed.append((pid, str(e)))
+            res.aborted = f"{pid}: 入力中にエラー → {e}(画面を確認してから再実行)"
+            break
+    return res

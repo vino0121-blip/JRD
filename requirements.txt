@@ -1,0 +1,4 @@
+openpyxl>=3.1
+PyYAML>=6.0
+# Windows の画面入力を行う PC のみ
+pywinauto>=0.6.8; sys_platform == "win32"

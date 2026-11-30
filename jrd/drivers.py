@@ -1,0 +1,123 @@
+"""キー操作の送り先。
+
+DryRunDriver   : 実際には何も押さず、押すはずのキーを記録する(Linux/Macでも動く。検証用)
+WindowsDriver  : pywinauto で所得税の達人にキーを送る(Windowsの達人PCでのみ)
+
+安全装置(WindowsDriver):
+  * キーを送る前に毎回、前面ウィンドウが達人かを確認。違えば即停止(他のアプリへの誤入力を防ぐ)
+  * マウスを画面の左上隅に動かすと停止
+  * out/STOP というファイルを置くと、次の項目で停止
+"""
+from __future__ import annotations
+
+import re
+import time
+from pathlib import Path
+
+
+class Abort(RuntimeError):
+    """利用者による停止・安全装置による停止。"""
+
+
+def escape_keys(text: str) -> str:
+    """send_keys の特殊文字(+^%~(){}[])を文字として送るためのエスケープ。"""
+    return re.sub(r"([+^%~(){}\[\]])", r"{\1}", text)
+
+
+class DryRunDriver:
+    def __init__(self, stop_file: Path | None = None, total_reader=None):
+        self.log: list[str] = []
+        self.stop_file = stop_file
+        self.total_reader = total_reader  # テスト用: (person_id) -> int|None
+
+    def check_abort(self):
+        if self.stop_file and self.stop_file.exists():
+            raise Abort("STOP ファイルがあるため停止")
+
+    def keys(self, keys: str):
+        self.check_abort()
+        self.log.append(f"KEYS {keys}")
+
+    def type(self, text: str):
+        self.check_abort()
+        self.log.append(f"TYPE {text}")
+
+    def wait(self, sec: float):
+        self.log.append(f"WAIT {sec}")
+
+    def expect_title(self, part: str):
+        self.log.append(f"EXPECT_TITLE {part}")
+
+    def read_control(self, spec: dict | None, pid: str = "") -> str | None:
+        if self.total_reader:
+            v = self.total_reader(pid)
+            return None if v is None else str(v)
+        return None
+
+    def screenshot(self, path: Path):
+        self.log.append(f"SCREENSHOT {path.name}")
+
+
+class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
+    def __init__(self, window_title_re: str, stop_file: Path, key_pause: float = 0.02):
+        import ctypes
+        import ctypes.wintypes
+
+        from pywinauto import Desktop, keyboard
+        self._keyboard = keyboard
+        self._user32 = ctypes.windll.user32
+        self._ctypes = ctypes
+        self.title_re = re.compile(window_title_re)
+        self.stop_file = stop_file
+        self.key_pause = key_pause
+        self._desktop = Desktop(backend="uia")
+
+    def _foreground_title(self) -> str:
+        hwnd = self._user32.GetForegroundWindow()
+        n = self._user32.GetWindowTextLengthW(hwnd)
+        buf = self._ctypes.create_unicode_buffer(n + 1)
+        self._user32.GetWindowTextW(hwnd, buf, n + 1)
+        return buf.value
+
+    def check_abort(self):
+        if self.stop_file.exists():
+            raise Abort("STOP ファイルがあるため停止")
+        pt = self._ctypes.wintypes.POINT()
+        self._user32.GetCursorPos(self._ctypes.byref(pt))
+        if pt.x <= 2 and pt.y <= 2:
+            raise Abort("マウスが左上隅にあるため停止")
+        title = self._foreground_title()
+        if not self.title_re.match(title):
+            raise Abort(f"前面のウィンドウが達人ではない: '{title}'")
+
+    def keys(self, keys: str):
+        self.check_abort()
+        self._keyboard.send_keys(keys, pause=self.key_pause)
+
+    def type(self, text: str):
+        self.check_abort()
+        self._keyboard.send_keys(escape_keys(text), with_spaces=True, pause=self.key_pause)
+
+    def wait(self, sec: float):
+        end = time.time() + sec
+        while time.time() < end:
+            time.sleep(min(0.2, end - time.time()))
+            self.check_abort()
+
+    def expect_title(self, part: str):
+        title = self._foreground_title()
+        if part not in title:
+            raise Abort(f"想定した画面ではない: '{title}'('{part}' を含むはず)")
+
+    def read_control(self, spec: dict | None, pid: str = "") -> str | None:
+        if not spec:
+            return None
+        win = self._desktop.window(title_re=self.title_re.pattern)
+        return win.child_window(**spec).window_text()
+
+    def screenshot(self, path: Path):
+        try:
+            from PIL import ImageGrab
+            ImageGrab.grab().save(path)
+        except Exception:
+            pass

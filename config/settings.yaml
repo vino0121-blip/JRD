@@ -1,0 +1,39 @@
+# 全体設定。【要確認】と書いた箇所は、所得税の達人の仕様・実際のExcelに合わせて書き換える。
+
+excel:
+  path: data/input.xlsx        # 申告データのExcel(個人情報。data/ はgit管理外)
+  sheet: 申告データ
+  header_row: 1                # 列名が書かれている行
+
+columns:
+  id: 顧客コード                # 1人を特定するキー(重複不可)
+  name: 氏名
+  kind: 決算書種類              # 値は kinds の値のどれか
+  carryover: 繰越有無           # classify が判定して plan.csv に書く(Excelに無くてもよい)
+
+kinds:                         # 決算書種類の値 → 内部キー(config/kessan_fields.yaml のキー)
+  青色: blue
+  収支内訳書: shushi
+
+# 所得税の達人から書き出した「既にいる人の一覧」【要確認: 書き出せる列名】
+existing_list:
+  path: data/tatsujin_existing.csv
+  encoding: auto               # auto = utf-8-sig → cp932 の順に試す
+  id_column: 顧客コード
+  name_column: 氏名
+
+output:
+  dir: out
+  encoding: cp932              # 【要確認】達人の取り込み文字コード(cp932=Shift_JIS系 / utf-8-sig)
+  newline: "\r\n"
+  date_format: "%Y/%m/%d"      # 【要確認】達人の日付形式(和暦が必要なら別途対応)
+
+# 繰り越しありの人で、Excelのセルが空欄だったときの扱い【未決事項】
+#   error : 空欄のまま処理せず、要確認リスト(out/review_blanks.csv)に出す(既定・安全側)
+#   keep  : 前期の値を残す(画面入力ではその項目を飛ばす)
+#   clear : 空欄/0 にする(画面入力では既存の値を消す)
+# Excel側で明示したい場合は、セルに下の目印を入れればその項目だけ方針に関係なく扱いが決まる。
+blank_policy:
+  carryover: error
+  keep_marker: "前期"
+  clear_marker: "-"

@@ -1,0 +1,12 @@
+# 個人情報・出力物は絶対にコミットしない
+data/
+out/
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+!tests/fixtures/*.csv
+__pycache__/
+.pytest_cache/
+*.pyc
+STOP
