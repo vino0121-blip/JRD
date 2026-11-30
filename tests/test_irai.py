@@ -283,14 +283,15 @@ def _new_bukken(p, **cells):
     edit(p, "収支内訳書作成依頼", **base)
 
 
-def test_genka_default_6_4(one, tmp_path):
+def test_genka_default_6_4(one):
     from jrd.genka import plan_assets
     p, _ = one
     _new_bukken(p)
     assets, report = plan_assets(read_irai(p), {"target_year": 2025})
     assert [a["取得価額"] for a in assets] == [7_200_000, 4_800_000]   # 3000万×40%=1200万 → 6:4
     assert [a["耐用年数"] for a in assets] == [31, 3]
-    assert report[0][-1] == ""
+    assert [a["償却月数"] for a in assets] == [10, 10]                  # 3月取得 → 10か月
+    assert all(r[-1] == "" for r in report)
 
 
 def test_genka_ratio_from_irai(one):
@@ -309,18 +310,23 @@ def test_genka_bad_ratio_is_warned(one):
     assert assets == [] and "100%にならない" in report[0][-1]
 
 
-def test_genka_csv_format(cfg):
+def test_genka_depreciation_matches_real_sample():
+    """不動産の人の見本(9月取得・4か月): 建物 9,162,471×0.022 → 67,191、設備 6,108,314×0.072 → 146,599。"""
+    from jrd.genka import rate
+    assert int(9_162_471 * float(rate(46)) * 4 / 12) == 67_191
+    assert int(6_108_314 * float(rate(14)) * 4 / 12) == 146_599
+
+
+def test_genka_list_in_batch(cfg):
     p = next((cfg.root / "data" / "依頼書" / "架空 太郎1").glob("*.xlsx"))
-    _new_bukken(p)
+    _new_bukken(p, W15=300_000)
     s = run_batch(cfg)
-    assert s["新規物件"] == 1
-    f = next((cfg.out_dir / "減価償却").glob("5000000001_*.csv"))
-    lines = f.read_bytes().decode("cp932").split("\r\n")
-    assert lines[0].startswith("バージョン=") and lines[1] == "顧問先コード=5000000001"
-    hdr = next(csv.reader([lines[6][1:]]))
-    rows = [dict(zip(hdr, r)) for r in csv.reader(lines[7:]) if r]
-    assert [r["取得価額"] for r in rows] == ["7200000", "4800000"]
-    assert rows[0]["償却方法"] == "定額法" and rows[0]["取得年月日"] == "20250300" and rows[0]["耐用年数"] == "31"
+    assert s["新規物件の資産"] == 3                     # 建物・設備・一括償却資産
+    with open(cfg.out_dir / "減価償却_新規物件一覧.csv", encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+    assert [r["種類"] for r in rows] == ["建物", "建物附属設備", "一括償却資産"]
+    assert rows[1]["取得価額"] == "4500000" and rows[2]["本年分の償却費"] == "100000"
+    assert not (cfg.out_dir / "減価償却").exists()     # 減価償却の達人用のCSVは作らない
 
 
 def test_purchase_costs_added_to_expenses(one):
@@ -338,11 +344,19 @@ def test_genka_subtracts_ikkatsu_and_shogaku(one):
     p, _ = one
     _new_bukken(p, W15=300_000, X15=100_000)
     assets, report = plan_assets(read_irai(p), {"target_year": 2025})
-    assert [a["取得価額"] for a in assets] == [7_200_000, 4_400_000]    # 設備480万−30万−10万
-    assert report[0][9] == 300_000 and report[0][10] == 100_000
+    assert [a["取得価額"] for a in assets] == [7_200_000, 4_400_000, 300_000]   # 設備480万−30万−10万、一括償却30万
+    assert "一括償却300,000" in report[0][13] and report[2][6] == 300_000
 
 
 def test_genka_matches_real_sample_split():
     """不動産の人の見本: 建物 9,162,471 / 設備 6,108,314 は 6:4 の分け方と一致する。"""
     building = 9_162_471 + 6_108_314
     assert round(building * 0.6) == 9_162_471
+
+
+def test_white_shogaku_goes_to_misc(tmp_path):
+    p = tmp_path / "白色.xlsx"
+    exp = make_one(p, blue=False, n_bukken=1)
+    edit(p, "収支内訳書作成依頼", X15=50_000)
+    k = read_irai(p).kessan_values()
+    assert k["交通費・雑費"] == exp["misc"] + 50_000 and k["消耗品費"] == 0

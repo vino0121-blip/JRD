@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .common import Config, norm_name, read_csv_auto, write_csv
 from .irai import find_irai_files, read_irai
-from .genka import LIST_HEADER as GENKA_HEADER, plan_assets, write_genka
+from .genka import LIST_HEADER as GENKA_HEADER, plan_assets
 from .tatsujin import write_all
 
 LIST_HEADER = ["フォルダ", "ファイル", "事業者コード", "コードの決め方", "氏名", "青白", "繰越有無", "物件数",
@@ -77,12 +77,8 @@ def run_batch(cfg: Config) -> dict:
         elif not code:
             warns.append("事業者コードが決まらないためCSVを出していない")
         if gcfg:
-            assets, report = plan_assets(it, gcfg)
+            _, report = plan_assets(it, gcfg)
             genka_list.extend(report)
-            if assets and code and not warns:
-                # 繰越の人は既存の資産コードと重ならないよう、設定の番号から振る
-                first = 0 if code not in ex_codes else int(gcfg.get("first_asset_code", 9000))
-                write_genka(cfg.out_dir / "減価償却" / f"{code}_{folder}.csv", code, it.name, assets, gcfg, first)
         lst.append([folder, path.name, code, how, it.name, "青色" if it.is_blue else "白色", carry, len(it.bukken),
                     k["賃貸料"], k["礼金・権利金・更新料"], k["租税公課"], k["損害保険料"], k["修繕費"],
                     k["借入金利子"], k["管理費"], k["交通費・雑費"], wrote, " / ".join(warns), " / ".join(it.infos)])
@@ -96,4 +92,4 @@ def run_batch(cfg: Config) -> dict:
     write_csv(cfg, "減価償却_新規物件一覧.csv", GENKA_HEADER, genka_list)
     return {"フォルダ数": len(lst), "CSV出力": sum(1 for r in lst if r[16] == "あり"),
             "要確認": sum(1 for r in lst if r[17]), "画面入力の対象": len(plan), "達人にだけいる人": len(only),
-            "新規物件": len(genka_list)}
+            "新規物件の資産": len(genka_list)}
