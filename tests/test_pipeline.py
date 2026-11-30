@@ -63,7 +63,13 @@ def test_to_yen_rejects(v):
         to_yen(v)
 
 
+def test_default_policy_is_keep(cfg):
+    assert cfg.settings["blank_policy"]["carryover"] == "keep"
+    assert resolve(cfg, {"A": None}, "A", "yen", carryover=True) == KEEP
+
+
 def test_blank_rules(cfg):
+    set_policy(cfg, "error")
     row = {"A": None, "B": "前期", "C": "-", "D": 5}
     assert resolve(cfg, row, "A", "yen", carryover=False) is None
     with pytest.raises(DataError):
@@ -101,6 +107,7 @@ def test_classify_detects_problems(cfg):
 # ------------------------------------------------------------ CSV変換
 
 def test_convert_holds_undecided_blanks(cfg):
+    set_policy(cfg, "error")
     classify(cfg)
     s = convert_all(cfg)
     blanks = read(cfg, "review_blanks.csv")
