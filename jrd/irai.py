@@ -166,6 +166,10 @@ class Irai:
     def name(self) -> str:
         return f"{_s(self.basic.get('姓'))}　{_s(self.basic.get('名'))}".strip("　")
 
+    def loan_fees(self) -> int:
+        """借入金の保証料+保険料(年間)。"""
+        return yen(sum(num(ln.get("保証料")) + num(ln.get("保険料")) for ln in self.loans))
+
     def kessan_tables(self) -> dict[str, list[dict]]:
         """決算書の2ページ目などの「内訳」の表(1行ずつ入力する表)。"""
         by_bank: dict[str, dict] = {}
@@ -199,7 +203,8 @@ class Irai:
             "保証料・保険料等": yen(sum(num(ln.get("保証料")) + num(ln.get("保険料")) + num(ln.get("その他"))
                                    for ln in self.loans)),
             "管理費": yen(sum(num(c.get("管理費、修繕積立金")) + num(c.get("賃貸管理手数料")) for c in self.costs)),
-            "交通費・雑費": self.misc_total,
+            # 白色: 借入金の保証料・保険料は雑費に入れる(2026-11-30 決定)。青色は未決なので入れない
+            "交通費・雑費": self.misc_total + (0 if self.is_blue else self.loan_fees()),
             "土地等を取得するための負債の利子": yen(land_interest),
         }
 
@@ -435,9 +440,14 @@ def check_totals(book: Book, it: Irai) -> list[str]:
     misc = sums.get("【交通費】", 0) + sums.get("【雑費】", 0)
     if misc != it.misc_total:
         out.append(f"交通費・雑費: 明細の合計 {misc:,} ≠ 依頼書の合計 {it.misc_total:,}")
-    extra = sum(num(ln.get(k)) for ln in it.loans for k in ("保証料", "保険料", "その他"))
-    if extra:
-        it.infos.append(f"借入金の保証料・保険料・その他が {yen(extra):,}円あります(借入金利子には入れていません)")
+    fees = it.loan_fees()
+    if fees and it.is_blue:
+        it.infos.append(f"借入金の保証料・保険料が {fees:,}円あります(青色の扱いが未決のため、どこにも入れていません)")
+    elif fees:
+        it.infos.append(f"借入金の保証料・保険料 {fees:,}円を雑費に入れました")
+    other = yen(sum(num(ln.get("その他")) for ln in it.loans))
+    if other:
+        it.infos.append(f"借入金の「その他」が {other:,}円あります(どこにも入れていません)")
     names = {_s(b.get("物件名")) + _s(b.get("部屋番号")) for b in it.bukken}
     for ln in it.loans:
         n = _s(ln.get("物件名")).replace(" ", "")

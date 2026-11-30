@@ -226,11 +226,21 @@ def test_tables_grouped_by_bank(one):
     assert t["修繕費の内訳"][0]["金額"] == 33_000
 
 
-def test_guarantee_fee_is_noted(one):
-    p, _ = one
+def test_guarantee_fee_blue_is_only_noted(one):
+    p, exp = one
     edit(p, "収支内訳書作成依頼", H73=5_000)
     it = read_irai(p)
     assert it.warnings == [] and any("保証料" in x for x in it.infos)
+    assert it.kessan_values()["交通費・雑費"] == exp["misc"]
+
+
+def test_guarantee_fee_white_goes_to_misc(tmp_path):
+    p = tmp_path / "白色.xlsx"
+    exp = make_one(p, blue=False, n_bukken=1)
+    edit(p, "収支内訳書作成依頼", H73=5_000, I73=2_000, J73=999)
+    it = read_irai(p)
+    assert it.kessan_values()["交通費・雑費"] == exp["misc"] + 7_000   # 保証料+保険料。その他は入れない
+    assert any("その他" in x for x in it.infos)
 
 
 def test_input_white_tables(cfg):
@@ -251,3 +261,63 @@ def test_input_too_many_banks_stops(cfg):
     res = run(cfg, d, RunOptions(only={"5000000002"}))
     assert res.failed and "画面は2行まで" in res.failed[0][1]
     assert d.log == []                                 # 画面には触っていない
+
+
+# ------------------------------------------------------------ 減価償却(新規物件)
+
+def test_used_life_and_rate():
+    import datetime as dt
+    from jrd.genka import rate, used_life
+    assert rate(47) == "0.022" and rate(15) == "0.067" and rate(3) == "0.334"
+    assert used_life(47, None, dt.date(2025, 4, 1))[0] == 47
+    assert used_life(47, dt.date(2025, 1, 1), dt.date(2025, 4, 1))[0] == 47          # 1年未満は新築扱い
+    assert used_life(47, dt.date(2005, 4, 1), dt.date(2025, 4, 1))[0] == 31          # (564-240+48)/12=31
+    assert used_life(15, dt.date(2005, 4, 1), dt.date(2025, 4, 1))[0] == 3           # 法定を超えたら×0.2
+    assert used_life(47, dt.date(1970, 1, 1), dt.date(2025, 4, 1))[0] == 9
+
+
+def _new_bukken(p, **cells):
+    import datetime as dt
+    base = {"H15": dt.datetime(2025, 3, 1), "L15": None, "R15": 30_000_000, "I15": 40, "K15": dt.datetime(2005, 3, 1)}
+    base.update(cells)
+    edit(p, "収支内訳書作成依頼", **base)
+
+
+def test_genka_default_6_4(one, tmp_path):
+    from jrd.genka import plan_assets
+    p, _ = one
+    _new_bukken(p)
+    assets, report = plan_assets(read_irai(p), {"target_year": 2025})
+    assert [a["取得価額"] for a in assets] == [7_200_000, 4_800_000]   # 3000万×40%=1200万 → 6:4
+    assert [a["耐用年数"] for a in assets] == [31, 3]
+    assert report[0][-1] == ""
+
+
+def test_genka_ratio_from_irai(one):
+    from jrd.genka import plan_assets
+    p, _ = one
+    _new_bukken(p, P15=70, Q15=30)                                       # 躯体70% 設備30%
+    assets, _ = plan_assets(read_irai(p), {"target_year": 2025})
+    assert [a["取得価額"] for a in assets] == [8_400_000, 3_600_000]
+
+
+def test_genka_bad_ratio_is_warned(one):
+    from jrd.genka import plan_assets
+    p, _ = one
+    _new_bukken(p, P15=70, Q15=40)
+    assets, report = plan_assets(read_irai(p), {"target_year": 2025})
+    assert assets == [] and "100%にならない" in report[0][-1]
+
+
+def test_genka_csv_format(cfg):
+    p = next((cfg.root / "data" / "依頼書" / "架空 太郎1").glob("*.xlsx"))
+    _new_bukken(p)
+    s = run_batch(cfg)
+    assert s["新規物件"] == 1
+    f = next((cfg.out_dir / "減価償却").glob("5000000001_*.csv"))
+    lines = f.read_bytes().decode("cp932").split("\r\n")
+    assert lines[0].startswith("バージョン=") and lines[1] == "顧問先コード=5000000001"
+    hdr = next(csv.reader([lines[6][1:]]))
+    rows = [dict(zip(hdr, r)) for r in csv.reader(lines[7:]) if r]
+    assert [r["取得価額"] for r in rows] == ["7200000", "4800000"]
+    assert rows[0]["償却方法"] == "定額法" and rows[0]["取得年月日"] == "20250301" and rows[0]["耐用年数"] == "31"

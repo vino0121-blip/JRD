@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .common import Config, norm_name, read_csv_auto, write_csv
 from .irai import find_irai_files, read_irai
+from .genka import LIST_HEADER as GENKA_HEADER, plan_assets, write_genka
 from .tatsujin import write_all
 
 LIST_HEADER = ["フォルダ", "ファイル", "事業者コード", "コードの決め方", "氏名", "青白", "繰越有無", "物件数",
@@ -36,7 +37,8 @@ def run_batch(cfg: Config) -> dict:
         by_name.setdefault(norm_name(r[el["name_column"]]), []).append(r[el["id_column"]])
     cmap = _code_map(cfg)
 
-    lst, plan, used_codes = [], [], set()
+    lst, plan, used_codes, genka_list = [], [], set(), []
+    gcfg = cfg.settings.get("genka", {})
     out_import = cfg.out_dir / "import"
     for folder, files in find_irai_files(root).items():
         if len(files) != 1:
@@ -74,6 +76,11 @@ def run_batch(cfg: Config) -> dict:
                 warns.append(f"Shift_JISで書けない文字 '{e.object[e.start:e.end]}'(外字・機種依存文字)")
         elif not code:
             warns.append("事業者コードが決まらないためCSVを出していない")
+        if gcfg:
+            assets, report = plan_assets(it, gcfg)
+            genka_list.extend(report)
+            if assets and code and not warns:
+                write_genka(cfg.out_dir / "減価償却" / f"{code}_{folder}.csv", code, it.name, assets, gcfg)
         lst.append([folder, path.name, code, how, it.name, "青色" if it.is_blue else "白色", carry, len(it.bukken),
                     k["賃貸料"], k["礼金・権利金・更新料"], k["租税公課"], k["損害保険料"], k["修繕費"],
                     k["借入金利子"], k["管理費"], k["交通費・雑費"], wrote, " / ".join(warns), " / ".join(it.infos)])
@@ -84,5 +91,7 @@ def run_batch(cfg: Config) -> dict:
     write_csv(cfg, "依頼書一覧.csv", LIST_HEADER, lst)
     write_csv(cfg, "plan.csv", PLAN_HEADER, plan)
     write_csv(cfg, "only_in_tatsujin.csv", ["事業者コード", "事業者名"], only)
+    write_csv(cfg, "減価償却_新規物件一覧.csv", GENKA_HEADER, genka_list)
     return {"フォルダ数": len(lst), "CSV出力": sum(1 for r in lst if r[16] == "あり"),
-            "要確認": sum(1 for r in lst if r[17]), "画面入力の対象": len(plan), "達人にだけいる人": len(only)}
+            "要確認": sum(1 for r in lst if r[17]), "画面入力の対象": len(plan), "達人にだけいる人": len(only),
+            "新規物件": len(genka_list)}
