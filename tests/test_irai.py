@@ -189,7 +189,8 @@ def test_input_blank_keeps_previous(cfg):
     d = DryRunDriver()
     run(cfg, d, RunOptions(only={"5000000001"}))
     assert "TYPE 33000" not in d.log
-    assert d.log.count("KEYS ^a") == 6       # 7欄のうち修繕費だけ飛ばす
+    page1 = d.log[:d.log.index("KEYS {PGDN}")]
+    assert page1.count("KEYS ^a") == 6       # 1ページ目の7欄のうち修繕費だけ飛ばす
 
 
 def test_input_total_mismatch_stops(cfg):
@@ -212,3 +213,41 @@ def test_stop_file(cfg, tmp_path):
 
 def test_resolve_keep(cfg):
     assert resolve(cfg, {"A": None}, "A", "yen", carryover=True) == KEEP
+
+
+# ------------------------------------------------------------ 内訳の表(2ページ目)
+
+def test_tables_grouped_by_bank(one):
+    p, _ = one
+    edit(p, "収支内訳書作成依頼", C75="架空マンション1100", D75="架空銀行", F75=1_000_000, G75=10_000)
+    t = read_irai(p).kessan_tables()
+    assert len(t["借入金利子の内訳"]) == 1                       # 同じ銀行はまとめる
+    assert t["借入金利子の内訳"][0]["利子"] == 410_000
+    assert t["修繕費の内訳"][0]["金額"] == 33_000
+
+
+def test_guarantee_fee_is_noted(one):
+    p, _ = one
+    edit(p, "収支内訳書作成依頼", H73=5_000)
+    it = read_irai(p)
+    assert it.warnings == [] and any("保証料" in x for x in it.infos)
+
+
+def test_input_white_tables(cfg):
+    run_batch(cfg)
+    d = DryRunDriver()
+    run(cfg, d, RunOptions(only={"5000000002"}))   # 白色・新規
+    assert "TYPE 架空銀行" in d.log and "TYPE 架空工務店" in d.log
+    # 借入金は1行だけ → 2行目(4欄)を消す。修繕費は1行だけ → 2・3行目(10欄)と、1行目の空欄(工事名・支払日)を消す
+    assert d.log.count("KEYS {DEL}") == 4 + 10 + 2
+
+
+def test_input_too_many_banks_stops(cfg):
+    p = next((cfg.root / "data" / "依頼書" / "架空 太郎2").glob("*.xlsx"))
+    for i, bank in enumerate(["A銀行", "B銀行", "C銀行"]):
+        edit(p, "収支内訳書作成依頼", **{f"C{75 + i}": "架空マンション1100", f"D{75 + i}": bank, f"G{75 + i}": 1000})
+    run_batch(cfg)
+    d = DryRunDriver()
+    res = run(cfg, d, RunOptions(only={"5000000002"}))
+    assert res.failed and "画面は2行まで" in res.failed[0][1]
+    assert d.log == []                                 # 画面には触っていない

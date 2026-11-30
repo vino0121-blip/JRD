@@ -82,7 +82,7 @@ def run_steps(driver, steps: list[dict], ctx: dict):
 
 
 def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, name: str, carry: bool,
-                 opts: RunOptions) -> str:
+                 opts: RunOptions, tables=()) -> str:
     app = cfg.kessan["app"]
     ctx = {"id": pid, "name": name}
     run_steps(driver, form["open_existing"] if carry else form["create_new"], ctx)
@@ -98,6 +98,7 @@ def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, nam
         else:
             driver.type(str(v))
         driver.wait(app.get("after_type_wait", 0))
+    input_tables(cfg, driver, tables, ctx)
 
     status = "unverified"
     total = form.get("total") or {}
@@ -120,12 +121,53 @@ def load_plan(cfg: Config) -> list[dict]:
     return read_csv_auto(path, "utf-8-sig")
 
 
-def person_values(path: str) -> dict:
-    """依頼書から決算書の金額を取る。0円は「空欄」とみなす(繰越の人は前年の値を残す)。"""
+def person_values(path: str) -> tuple[dict, dict]:
+    """依頼書から決算書の金額と内訳の表を取る。0円は「空欄」とみなす(繰越の人は前年の値を残す)。"""
     it = read_irai(Path(path))
     if it.warnings:
         raise DataError("依頼書に警告あり: " + " / ".join(it.warnings))
-    return {k: (v if v else None) for k, v in it.kessan_values().items()}
+    return {k: (v if v else None) for k, v in it.kessan_values().items()}, it.kessan_tables()
+
+
+def precheck_tables(form: dict, tables: dict, carry: bool) -> list[tuple[dict, list | None]]:
+    """内訳の表: 行数が画面の行数に収まるか。繰越で明細なしなら表に触らない(前年を残す)。"""
+    out = []
+    for t in form.get("tables") or []:
+        rows = tables.get(t["data"], [])
+        if len(rows) > t["max_rows"]:
+            raise DataError(f"{t['name']}: {len(rows)}行あるが画面は{t['max_rows']}行まで(まとめ方を決める必要あり)")
+        out.append((t, None if (carry and not rows) else rows))
+    return out
+
+
+def fmt_cell(v, col: dict) -> str:
+    if v is None or v == "":
+        return ""
+    if col.get("date") and hasattr(v, "year"):
+        y = v.year - 2018 if v.year >= 2019 else v.year
+        return col["date"].format(y=y, m=v.month, d=v.day)
+    return str(v)
+
+
+def input_tables(cfg: Config, driver, tables, ctx: dict):
+    app = cfg.kessan["app"]
+    for t, rows in tables:
+        if rows is None:
+            continue
+        run_steps(driver, t.get("goto"), ctx)
+        for i in range(t["max_rows"]):
+            data = rows[i] if i < len(rows) else None   # データのない行は消す(前年の行を残さない)
+            for j, col in enumerate(t["columns"]):
+                n = t.get("row_tabs", 1) if (i > 0 and j == 0) else col.get("tabs_before", 1)
+                for _ in range(int(n)):
+                    driver.keys("{TAB}")
+                driver.keys(app["select_existing_keys"])
+                v = fmt_cell(data.get(col["from"]), col) if data else ""
+                if v:
+                    driver.type(v)
+                else:
+                    driver.keys(app["clear_keys"])
+            driver.wait(app.get("after_type_wait", 0))
 
 
 def run(cfg: Config, driver, opts: RunOptions) -> RunResult:
@@ -157,8 +199,9 @@ def run(cfg: Config, driver, opts: RunOptions) -> RunResult:
         form = cfg.kessan[r["決算書キー"]]
         t0 = time.time()
         try:
-            row = person_values(r["ファイル"])
+            row, tdata = person_values(r["ファイル"])
             vals = precheck(cfg, form, row, carry)
+            tables = precheck_tables(form, tdata, carry)
         except DataError as e:
             prog.record(pid, "skipped_precheck", name=name, error=str(e))
             res.failed.append((pid, f"事前チェック: {e}"))
@@ -167,7 +210,7 @@ def run(cfg: Config, driver, opts: RunOptions) -> RunResult:
                 break
             continue  # 画面に触っていないので、次の人に進んでも安全
         try:
-            status = input_person(cfg, driver, form, vals, row, pid, name, carry, opts)
+            status = input_person(cfg, driver, form, vals, row, pid, name, carry, opts, tables)
             prog.record(pid, status, name=name, kind=r["決算書キー"], carry=r["繰越有無"],
                         seconds=round(time.time() - t0, 1))
             (res.done if status == "done" else res.unverified).append(pid)

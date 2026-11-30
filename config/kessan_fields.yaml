@@ -36,7 +36,7 @@ blue:                     # 青色申告決算書(不動産所得用)
   goto_form:              # 決算書の最初の入力欄にカーソルを置くまで【要確認】
     - {wait: 0.5}
   # 画面の色: 緑・黄色 = 自動計算(入力しない)、白 = 入力する欄
-  # 自動: ①②③④(収入の内訳CSVから) ⑧減価償却費 ⑨借入金利子 ⑩地代家賃 ⑪給料賃金 ⑱〜㉓
+  # 自動: ①②③④(収入の内訳CSVから) ⑧減価償却費(減価償却の達人から) ⑨借入金利子(内訳の表から) ⑩地代家賃 ⑪給料賃金 ⑱〜㉓
   # 【要確認】tabs_before: 前の入力欄から何回Tabを押すか(緑の欄をTabが飛ばすかどうかで変わる)
   fields:
     - {name: ⑤租税公課,     from: 租税公課,     tabs_before: 0}
@@ -46,6 +46,18 @@ blue:                     # 青色申告決算書(不動産所得用)
     - {name: ⑬科目名,       text: 雑費,         tabs_before: 1, only_if: 交通費・雑費}
     - {name: ⑬雑費,         from: 交通費・雑費, tabs_before: 1}
     - {name: 土地等を取得するための負債の利子, from: 土地等を取得するための負債の利子, tabs_before: 1}
+  # 内訳の表(1行ずつ入力)。⑨借入金利子は内訳の表から自動で入る【要確認: 青色の内訳の行数】
+  tables:
+    - name: 借入金利子の内訳
+      data: 借入金利子の内訳    # 依頼書の借入を金融機関ごとにまとめたもの
+      goto: [{keys: "{PGDN}"}, {wait: 0.5}]   # 【要確認】内訳の表の1行目・1列目へ移る操作
+      max_rows: 2               # 画面の行数(白色の2ページ目は2行)
+      row_tabs: 1               # 【要確認】行の最後の列から次の行の1列目までのTab回数
+      columns:
+        - {from: 支払先,   tabs_before: 0}
+        - {from: 期末残高, tabs_before: 1}
+        - {from: 利子,     tabs_before: 1}
+        - {from: 算入額,   tabs_before: 1}
   # 入力後、画面の①賃貸料(収入内訳CSVから自動)を読んで依頼書と突き合わせる【要確認: 読み取り方法】
   total:
     excel: 賃貸料
@@ -72,13 +84,36 @@ shushi:                   # 収支内訳書(不動産所得用)
     - {wait: 2.0}
   goto_form:              # 決算書の最初の入力欄にカーソルを置くまで【要確認】
     - {wait: 0.5}
-  # 自動: ①〜⑤(収入の内訳CSVから) ⑥給料賃金 ⑦減価償却費 ⑨地代家賃 ⑩借入金利子 ハ修繕費?【要確認】 小計・合計
+  # 自動: ①〜⑤(収入の内訳CSVから) ⑥給料賃金 ⑦減価償却費(減価償却の達人から) ⑨地代家賃 ⑩借入金利子・ハ修繕費(2ページ目の内訳から) 小計・合計
   fields:
     - {name: イ租税公課,   from: 租税公課,     tabs_before: 0}
     - {name: ロ損害保険料, from: 損害保険料,   tabs_before: 1}
     - {name: ニ管理費,     from: 管理費,       tabs_before: 1}
     - {name: ホ雑費,       from: 交通費・雑費, tabs_before: 1}
     - {name: 土地等を取得するための負債の利子, from: 土地等を取得するための負債の利子, tabs_before: 1}
+  # 2ページ目の内訳の表。⑩借入金利子・ハ修繕費はここから自動で入る
+  tables:
+    - name: 借入金利子の内訳
+      data: 借入金利子の内訳    # 依頼書の借入を金融機関ごとにまとめたもの
+      goto: [{keys: "{PGDN}"}, {wait: 0.5}]   # 【要確認】内訳の表の1行目・1列目へ移る操作
+      max_rows: 2               # 画面の行数(白色の2ページ目は2行)
+      row_tabs: 1               # 【要確認】行の最後の列から次の行の1列目までのTab回数
+      columns:
+        - {from: 支払先,   tabs_before: 0}
+        - {from: 期末残高, tabs_before: 1}
+        - {from: 利子,     tabs_before: 1}
+        - {from: 算入額,   tabs_before: 1}
+    - name: 修繕費の内訳
+      data: 修繕費の内訳
+      goto: [{wait: 0.2}]       # 【要確認】借入金利子の内訳の後、修繕費の内訳の1行目へ
+      max_rows: 3
+      row_tabs: 1
+      columns:
+        - {from: 支払先, tabs_before: 1}
+        - {from: 工事名, tabs_before: 1}
+        - {from: 支払日, tabs_before: 1, date: "{y:02d}{m:02d}{d:02d}"}   # 【要確認】日付の打ち方
+        - {from: 金額,   tabs_before: 1}
+        - {from: 算入額, tabs_before: 1}
   total:
     excel: 賃貸料
     control: null

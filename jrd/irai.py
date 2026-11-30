@@ -144,6 +144,7 @@ class Irai:
     costs: list[dict] = field(default_factory=list)      # 租税公課・管理費等
     loans: list[dict] = field(default_factory=list)      # 借入金利子
     repair_total: int = 0                   # 内装・修繕費 合計
+    repairs: list[dict] = field(default_factory=list)    # 内装・修繕費の明細(支払先・支払日・金額)
     misc_total: int = 0                     # 交通費・雑費 合計
     basic: dict = field(default_factory=dict)            # 署名日〜生年月日
     gensen: dict = field(default_factory=dict)           # 源泉徴収票(1枚目)
@@ -154,7 +155,8 @@ class Irai:
     yotei: Any = None
     donations: list[dict] = field(default_factory=list)
     medical: list[dict] = field(default_factory=list)
-    warnings: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)   # あるとその人は止める
+    infos: list[str] = field(default_factory=list)      # 止めないが、人の目で見てほしいこと
 
     @property
     def is_blue(self) -> bool:
@@ -163,6 +165,21 @@ class Irai:
     @property
     def name(self) -> str:
         return f"{_s(self.basic.get('姓'))}　{_s(self.basic.get('名'))}".strip("　")
+
+    def kessan_tables(self) -> dict[str, list[dict]]:
+        """決算書の2ページ目などの「内訳」の表(1行ずつ入力する表)。"""
+        by_bank: dict[str, dict] = {}
+        for ln in self.loans:
+            if not num(ln.get("借入金利息")):
+                continue
+            bank = _s(ln.get("金融機関名")) or "(金融機関名なし)"
+            d = by_bank.setdefault(bank, {"支払先": bank, "期末残高": 0, "利子": 0})
+            d["期末残高"] += yen(ln.get("2025年12月末時点残高"))
+            d["利子"] += yen(ln.get("借入金利息"))
+        loans = [{**d, "算入額": d["利子"]} for d in by_bank.values()]
+        repairs = [{"支払先": _s(r.get("支払先")), "工事名": "", "支払日": r.get("支払日"),
+                    "金額": yen(r.get("金額")), "算入額": yen(r.get("金額"))} for r in self.repairs]
+        return {"借入金利子の内訳": loans, "修繕費の内訳": repairs}
 
     def kessan_values(self) -> dict[str, int]:
         """決算書(損益計算書)の画面入力に使う金額。"""
@@ -398,6 +415,7 @@ def check_totals(book: Book, it: Irai) -> list[str]:
             continue
         total_row = next((r for r in range(hr + 1, r1 + 1)
                           if any(_s(ws.cell(r, c).value) == "合計" for c in range(2, amount_col))), None)
+        heads = {_s(ws.cell(hr, c).value): c for c in range(3, amount_col)}
         s = 0
         for r in range(hr + 1, r1 + 1):
             if r == total_row:
@@ -405,6 +423,10 @@ def check_totals(book: Book, it: Irai) -> list[str]:
             v = book.value(S1, f"{get_column_letter(amount_col)}{r}")
             if isinstance(v, (int, float)) and not isinstance(v, bool):
                 s += v
+                if key == "【内装・修繕費】":
+                    it.repairs.append({"支払先": ws.cell(r, heads["支払先"]).value if "支払先" in heads else "",
+                                       "支払日": ws.cell(r, heads["支払日"]).value if "支払日" in heads else None,
+                                       "金額": v})
                 if total_row and r > total_row:
                     out.append(f"{name.strip('【】')}: 合計の下に入力がある({S1}!{get_column_letter(amount_col)}{r})")
         sums[key] = yen(s)
@@ -413,6 +435,9 @@ def check_totals(book: Book, it: Irai) -> list[str]:
     misc = sums.get("【交通費】", 0) + sums.get("【雑費】", 0)
     if misc != it.misc_total:
         out.append(f"交通費・雑費: 明細の合計 {misc:,} ≠ 依頼書の合計 {it.misc_total:,}")
+    extra = sum(num(ln.get(k)) for ln in it.loans for k in ("保証料", "保険料", "その他"))
+    if extra:
+        it.infos.append(f"借入金の保証料・保険料・その他が {yen(extra):,}円あります(借入金利子には入れていません)")
     names = {_s(b.get("物件名")) + _s(b.get("部屋番号")) for b in it.bukken}
     for ln in it.loans:
         n = _s(ln.get("物件名")).replace(" ", "")
