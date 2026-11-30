@@ -45,6 +45,8 @@ blue:                     # 青色申告決算書(不動産所得用)
     - {name: ⑫管理費,       from: 管理費,       tabs_before: 1}
     - {name: ⑬科目名,       text: 雑費,         tabs_before: 1, only_if: 交通費・雑費}
     - {name: ⑬雑費,         from: 交通費・雑費, tabs_before: 1}
+    - {name: ⑭科目名,       text: 消耗品費,     tabs_before: 1, only_if: 消耗品費}
+    - {name: ⑭消耗品費,     from: 消耗品費,     tabs_before: 1}
     - {name: 土地等を取得するための負債の利子, from: 土地等を取得するための負債の利子, tabs_before: 1}
   # 内訳の表(1行ずつ入力)。⑨借入金利子は内訳の表から自動で入る【要確認: 青色の内訳の行数】
   tables:

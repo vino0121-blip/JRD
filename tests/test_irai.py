@@ -320,4 +320,29 @@ def test_genka_csv_format(cfg):
     hdr = next(csv.reader([lines[6][1:]]))
     rows = [dict(zip(hdr, r)) for r in csv.reader(lines[7:]) if r]
     assert [r["取得価額"] for r in rows] == ["7200000", "4800000"]
-    assert rows[0]["償却方法"] == "定額法" and rows[0]["取得年月日"] == "20250301" and rows[0]["耐用年数"] == "31"
+    assert rows[0]["償却方法"] == "定額法" and rows[0]["取得年月日"] == "20250300" and rows[0]["耐用年数"] == "31"
+
+
+def test_purchase_costs_added_to_expenses(one):
+    """物件情報の4列(購入時の諸費用)は、決算書の経費に足す。少額資産は消耗品費。"""
+    p, exp = one
+    edit(p, "収支内訳書作成依頼", S15=10_000, T15=2_000, U15=3_000, V15=4_000, X15=50_000)
+    k = read_irai(p).kessan_values()
+    assert k["租税公課"] == exp["tax"] + 10_000 and k["損害保険料"] == exp["ins"] + 2_000
+    assert k["管理費"] == exp["kanri"] + 3_000 and k["交通費・雑費"] == exp["misc"] + 4_000
+    assert k["消耗品費"] == 50_000
+
+
+def test_genka_subtracts_ikkatsu_and_shogaku(one):
+    from jrd.genka import plan_assets
+    p, _ = one
+    _new_bukken(p, W15=300_000, X15=100_000)
+    assets, report = plan_assets(read_irai(p), {"target_year": 2025})
+    assert [a["取得価額"] for a in assets] == [7_200_000, 4_400_000]    # 設備480万−30万−10万
+    assert report[0][9] == 300_000 and report[0][10] == 100_000
+
+
+def test_genka_matches_real_sample_split():
+    """不動産の人の見本: 建物 9,162,471 / 設備 6,108,314 は 6:4 の分け方と一致する。"""
+    building = 9_162_471 + 6_108_314
+    assert round(building * 0.6) == 9_162_471

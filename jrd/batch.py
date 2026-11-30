@@ -80,7 +80,9 @@ def run_batch(cfg: Config) -> dict:
             assets, report = plan_assets(it, gcfg)
             genka_list.extend(report)
             if assets and code and not warns:
-                write_genka(cfg.out_dir / "減価償却" / f"{code}_{folder}.csv", code, it.name, assets, gcfg)
+                # 繰越の人は既存の資産コードと重ならないよう、設定の番号から振る
+                first = 0 if code not in ex_codes else int(gcfg.get("first_asset_code", 9000))
+                write_genka(cfg.out_dir / "減価償却" / f"{code}_{folder}.csv", code, it.name, assets, gcfg, first)
         lst.append([folder, path.name, code, how, it.name, "青色" if it.is_blue else "白色", carry, len(it.bukken),
                     k["賃貸料"], k["礼金・権利金・更新料"], k["租税公課"], k["損害保険料"], k["修繕費"],
                     k["借入金利子"], k["管理費"], k["交通費・雑費"], wrote, " / ".join(warns), " / ".join(it.infos)])

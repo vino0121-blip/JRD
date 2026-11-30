@@ -166,6 +166,10 @@ class Irai:
     def name(self) -> str:
         return f"{_s(self.basic.get('姓'))}　{_s(self.basic.get('名'))}".strip("　")
 
+    def _purchase(self, col: str) -> float:
+        """物件情報の列の合計(購入時の諸費用など)。"""
+        return sum(num(b.get(col)) for b in self.bukken)
+
     def loan_fees(self) -> int:
         """借入金の保証料+保険料(年間)。"""
         return yen(sum(num(ln.get("保証料")) + num(ln.get("保険料")) for ln in self.loans))
@@ -196,15 +200,20 @@ class Irai:
         return {
             "賃貸料": yen(sum(num(i.get("年間合計賃料")) for i in self.income)),
             "礼金・権利金・更新料": yen(sum(num(i.get("礼金")) + num(i.get("更新料")) for i in self.income)),
-            "租税公課": yen(sum(num(c.get("不動産取得税")) + num(c.get("固都税")) for c in self.costs)),
-            "損害保険料": yen(sum(num(c.get("損害保険")) for c in self.costs)),
+            # 購入した物件の諸費用は、物件情報の4列(租税公課・損害保険料・管理費・雑費)に分けて書かれている
+            "租税公課": yen(sum(num(c.get("不動産取得税")) + num(c.get("固都税")) for c in self.costs)
+                        + self._purchase("租税公課")),
+            "損害保険料": yen(sum(num(c.get("損害保険")) for c in self.costs) + self._purchase("損害保険料")),
             "修繕費": self.repair_total,
             "借入金利子": yen(sum(num(ln.get("借入金利息")) for ln in self.loans)),
             "保証料・保険料等": yen(sum(num(ln.get("保証料")) + num(ln.get("保険料")) + num(ln.get("その他"))
                                    for ln in self.loans)),
-            "管理費": yen(sum(num(c.get("管理費、修繕積立金")) + num(c.get("賃貸管理手数料")) for c in self.costs)),
+            "管理費": yen(sum(num(c.get("管理費、修繕積立金")) + num(c.get("賃貸管理手数料")) for c in self.costs)
+                        + self._purchase("管理費")),
             # 白色: 借入金の保証料・保険料は雑費に入れる(2026-11-30 決定)。青色は未決なので入れない
-            "交通費・雑費": self.misc_total + (0 if self.is_blue else self.loan_fees()),
+            "交通費・雑費": self.misc_total + yen(self._purchase("雑費")) + (0 if self.is_blue else self.loan_fees()),
+            # 少額資産 → 消耗品費(物件情報の「少額資産」列)
+            "消耗品費": yen(self._purchase("少額資産")),
             "土地等を取得するための負債の利子": yen(land_interest),
         }
 
@@ -440,6 +449,8 @@ def check_totals(book: Book, it: Irai) -> list[str]:
     misc = sums.get("【交通費】", 0) + sums.get("【雑費】", 0)
     if misc != it.misc_total:
         out.append(f"交通費・雑費: 明細の合計 {misc:,} ≠ 依頼書の合計 {it.misc_total:,}")
+    if not it.is_blue and it._purchase("少額資産"):
+        it.infos.append(f"少額資産(消耗品費) {yen(it._purchase('少額資産')):,}円: 白色の決算書のどこに入れるか未決のため入力していません")
     fees = it.loan_fees()
     if fees and it.is_blue:
         it.infos.append(f"借入金の保証料・保険料が {fees:,}円あります(青色の扱いが未決のため、どこにも入れていません)")
