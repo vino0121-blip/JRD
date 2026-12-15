@@ -476,3 +476,21 @@ def test_input_open_existing_waits_for_screens(cfg):
     i = [d.log.index(f"WAIT_TITLE {t}") for t in ("開く", "業務メニュー", "決算書・内訳書の一覧")]
     assert i == sorted(i)
     assert "IF_TITLE 所得税の達人(令和07年分版)" in d.log
+
+
+def test_reads_next_years_form(tmp_path):
+    """令和8年分の依頼書(見出しの「2025」が「2026」になったもの)も同じように読める。"""
+    from openpyxl import load_workbook
+    p = tmp_path / "2026.xlsx"
+    make_one(p, blue=True, n_bukken=2)
+    before = read_irai(p)
+    wb = load_workbook(p)
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for c in row:
+                if isinstance(c.value, str) and not c.value.startswith("=") and "2025" in c.value:
+                    c.value = c.value.replace("2025", "2026")
+    wb.save(p)
+    after = read_irai(p)
+    assert after.warnings == [] and after.kessan_values() == before.kessan_values()
+    assert after.kessan_tables() == before.kessan_tables() and after.basic["生年月日（和暦）"]

@@ -16,7 +16,7 @@ import re
 import unicodedata
 from pathlib import Path
 
-from .irai import Irai, _s, is_blank, num, wareki, yen
+from .irai import Irai, _s, is_blank, num, pick, wareki, yen
 
 BASIC = "基本情報"
 FAMILY = "家族情報"
@@ -82,7 +82,7 @@ def basic_rows(it: Irai) -> list[list[str]]:
     kv += [("提出税務署", _s(b.get("提出先の税務署"))), ("生年月日", wareki(b.get("生年月日（和暦）"))),
            ("職業", _s(b.get("職業"))), ("郵便番号", zip_), ("住所_上段", addr),
            ("電話番号_住所", _phone(b.get("連絡先"))), ("メールアドレス", _s(b.get("メールアドレス")))]
-    _, jan1 = _split_zip(_s(b.get("2025年1月1日の住所（郵便番号からご入力ください。）")))
+    _, jan1 = _split_zip(_s(pick(b, "{年}年1月1日の住所（郵便番号からご入力ください。）")))
     kv.append(("1月1日の住所_上段", jan1))
     r = it.refund
     branch = _s(r.get("支店名"))

@@ -182,7 +182,7 @@ class Irai:
                 continue
             bank = _s(ln.get("金融機関名")) or "(金融機関名なし)"
             d = by_bank.setdefault(bank, {"支払先": bank, "期末残高": 0, "利子": 0})
-            d["期末残高"] += yen(ln.get("2025年12月末時点残高"))
+            d["期末残高"] += yen(pick(ln, "{年}年12月末時点残高"))
             d["利子"] += yen(ln.get("借入金利息"))
         loans = [{**d, "算入額": d["利子"]} for d in by_bank.values()]
         repairs = [{"支払先": _s(r.get("支払先")), "工事名": "", "支払日": r.get("支払日"),
@@ -237,11 +237,19 @@ def _land_ratio(v: float) -> float:
 # ---------------------------------------------------------------- 確認用シートの読み取り
 
 def _find_row(ws, label: str, start: int = 1) -> int:
+    """A列が label で始まる行。label の「{年}」はどの年(4桁)でもよい。"""
+    pat = re.compile(re.escape(label).replace(re.escape("{年}"), r"\d{4}"))
     for r in range(start, ws.max_row + 1):
         a = ws.cell(r, 1).value
-        if isinstance(a, str) and a.strip().startswith(label):
+        if isinstance(a, str) and pat.match(a.strip()):
             return r
     raise KeyError(label)
+
+
+def pick(d: dict, label: str):
+    """見出しに年が入っている項目(「2025年12月末時点残高」など)を、年に関係なく取り出す。label の「{年}」が年。"""
+    pat = re.compile("^" + re.escape(label).replace(re.escape("{年}"), r"\d{4}") + "$")
+    return next((v for k, v in d.items() if pat.match(k)), None)
 
 
 def _read_slots(book: Book, title_row: int) -> list[dict]:
@@ -294,7 +302,7 @@ def read_irai(path: Path, folder: str = "") -> Irai:
     it.repair_total = yen(book.chk(_find_row(ws, "【内装・修繕費】") + 1, 2))
     it.misc_total = yen(book.chk(_find_row(ws, "【交通費・雑費】") + 1, 2))
     r_sign = _find_row(ws, "署名日")
-    it.basic = _read_kv(book, r_sign, _find_row(ws, "●2025依頼シート（確定申告書）") - 1)
+    it.basic = _read_kv(book, r_sign, _find_row(ws, "●{年}依頼シート（確定申告書）") - 1)
     r_g = _find_row(ws, "【源泉徴収票】")
     r_go = _find_row(ws, "上記以外の源泉徴収票")
     it.gensen = _read_kv(book, r_g + 1, r_go - 1)

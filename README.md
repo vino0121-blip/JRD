@@ -79,6 +79,13 @@ python -m jrd input --dry-run --kind blue --carry あり --limit 1
 `--dry-run` は押すキーを表示するだけ。達人のPCで `--dry-run` を外し、まず `--skip-save`(保存しない)で画面を目で確認。
 `blue/shushi × あり/なし` の4通りを1人ずつ試してから全員へ。
 
+## 年度
+
+今回は令和8年分(2026年分)。令和8年分版の達人が出るまでは、令和7年分版で入力する。
+- 依頼書の見出しの年(「2025年12月末時点残高」など)が変わっても読める。
+- 達人の版が変わったら `config/kessan_fields.yaml` の `version_title` を直す。
+- 新しい物件の対象年は `config/settings.yaml` の `genka.target_year`(2026)。
+
 ## まだ決まっていないこと
 
 1. 新しい物件の減価償却の画面入力も自動にするか(件数しだい)
