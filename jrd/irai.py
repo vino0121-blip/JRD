@@ -24,8 +24,10 @@ REQUIRED = {S1, S2, CHK}
 DONATION_PREFIX = "寄付金控除"
 MEDICAL_PREFIX = "医療費控除"
 
-_REF = re.compile(r"(?:'([^']+)'|([^\s'!(),=+&\"]+))?!?\$?([A-Z]{1,3})\$?(\d+)")
-_RANGE = re.compile(r"(?:'([^']+)'!)?\$?([A-Z]{1,3})\$?(\d+):\$?([A-Z]{1,3})\$?(\d+)")
+# シート名つきのセル参照。シート名は 'シート'! と シート! のどちらの書き方もある(依頼書によって違う)
+_SHEET = r"(?:(?:'([^']+)'|([^\s'!(),=+&\":$]+))!)?"
+_CELL = re.compile(_SHEET + r"\$?([A-Z]{1,3})\$?(\d+)")
+_RANGE = re.compile(_SHEET + r"\$?([A-Z]{1,3})\$?(\d+):\$?([A-Z]{1,3})\$?(\d+)")
 _SLOT = re.compile(r"^物件\d+$")
 
 
@@ -111,19 +113,19 @@ class Book:
             return a[1:-1]
         if re.fullmatch(r"-?\d+(\.\d+)?", a):
             return float(a)
-        m = re.fullmatch(r"(?:'([^']+)'!)?\$?([A-Z]{1,3})\$?(\d+)", a)
+        m = _CELL.fullmatch(a)
         if not m:
             raise Unsupported(a)
-        return self.value(m.group(1) or sheet, f"{m.group(2)}{m.group(3)}", depth + 1)
+        return self.value(m.group(1) or m.group(2) or sheet, f"{m.group(3)}{m.group(4)}", depth + 1)
 
     def _range_values(self, sheet: str, r: str, depth: int):
-        m = re.fullmatch(r"(?:'([^']+)'!)?\$?([A-Z]{1,3})\$?(\d+):\$?([A-Z]{1,3})\$?(\d+)", r)
+        m = _RANGE.fullmatch(r)
         if not m:
             return [self._atom(sheet, r, depth)]
-        sh = m.group(1) or sheet
-        c1, c2 = column_index_from_string(m.group(2)), column_index_from_string(m.group(4))
+        sh = m.group(1) or m.group(2) or sheet
+        c1, c2 = column_index_from_string(m.group(3)), column_index_from_string(m.group(5))
         out = []
-        for row in range(int(m.group(3)), int(m.group(5)) + 1):
+        for row in range(int(m.group(4)), int(m.group(6)) + 1):
             for col in range(c1, c2 + 1):
                 out.append(self.value(sh, f"{get_column_letter(col)}{row}", depth + 1))
         return out

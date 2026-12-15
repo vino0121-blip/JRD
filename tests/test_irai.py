@@ -1,4 +1,5 @@
 """架空の依頼書で、読み取り → 取りこぼし確認 → 達人CSV → 画面入力(練習運転)を確かめる。"""
+import re
 import csv
 import io
 import shutil
@@ -655,3 +656,20 @@ def test_pdf_split_and_rest(tmp_path):
     assert rest_pages(kou, 4, tmp_path / "別紙.pdf") and len(PdfReader(str(tmp_path / "別紙.pdf")).pages) == 2
     make(kou, 4)
     assert not rest_pages(kou, 4, tmp_path / "別紙2.pdf") and not (tmp_path / "別紙2.pdf").exists()
+
+
+def test_formula_sheet_names_without_quotes(tmp_path):
+    """確認用の計算式でシート名に ' が付いていない依頼書(収支内訳書作成依頼!J15)も同じように読める。"""
+    from openpyxl import load_workbook
+    p = tmp_path / "引用符なし.xlsx"
+    make_one(p, blue=True, n_bukken=3)
+    before = read_irai(p)
+    wb = load_workbook(p)
+    for row in wb["確認用"].iter_rows():
+        for c in row:
+            if isinstance(c.value, str) and c.value.startswith("="):
+                c.value = re.sub(r"'([^']+)'!", r"\1!", c.value)
+    wb.save(p)
+    after = read_irai(p)
+    assert after.warnings == [] and after.kessan_values() == before.kessan_values()
+    assert after.kessan_tables() == before.kessan_tables() and len(after.bukken) == 3
