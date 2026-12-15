@@ -529,3 +529,9 @@ def test_batch_uses_only_code_prefix_5(cfg):
     lst = read_list(cfg)
     assert lst["架空 太郎1"]["コードの決め方"] == "新規(仮コード)"
     assert lst["架空 太郎1"]["事業者コード"] == "5000000002"            # 9000000000 の続きにはしない
+
+
+def test_input_skip_save_only_one_person(cfg):
+    run_batch(cfg)
+    res = run(cfg, DryRunDriver(), RunOptions(skip_save=True, progress_file="p.jsonl"))
+    assert len(res.unverified) == 1

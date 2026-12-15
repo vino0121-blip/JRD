@@ -205,6 +205,8 @@ def run(cfg: Config, driver, opts: RunOptions) -> RunResult:
             break
         if opts.limit is not None and count >= opts.limit:
             break
+        if opts.skip_save and count >= 1:
+            break   # 保存しない運転は1人だけ(保存していない画面のまま次の人を開かない)
         count += 1
         carry = r["繰越有無"] == "あり"
         form = cfg.kessan[r["決算書キー"]]

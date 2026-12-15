@@ -110,7 +110,8 @@ blue:                     # 青色申告決算書(不動産所得用)
     excel: 賃貸料
     control: null
   save:
-    - {keys: "^s"}
+    - {keys: "%f"}                         # ファイル(F)メニュー
+    - {keys: "s"}                          # 保存(S)【要確認: このあと出る画面と押すキー】
     - {wait: 1.5}
 
 shushi:                   # 収支内訳書(不動産所得用)
@@ -176,5 +177,6 @@ shushi:                   # 収支内訳書(不動産所得用)
     excel: 賃貸料
     control: null
   save:
-    - {keys: "^s"}
+    - {keys: "%f"}                         # ファイル(F)メニュー
+    - {keys: "s"}                          # 保存(S)【要確認: このあと出る画面と押すキー】
     - {wait: 1.5}
