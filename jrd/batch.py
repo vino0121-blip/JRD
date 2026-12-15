@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .common import Config, read_csv_auto, write_csv
-from .irai import find_irai_files, irai_year, pick_by_year, read_irai
+from .common import Config, norm_name, read_csv_auto, write_csv
+from .irai import _s, find_irai_files, irai_year, pick_by_year, read_irai
 from .genka import LIST_HEADER as GENKA_HEADER, plan_assets
 from .jigyosha import Jigyosha
 from .tatsujin import write_all
@@ -73,6 +73,9 @@ def run_batch(cfg: Config, only_folders: list[str] | None = None, year: int | No
             lst.append([folder, path.name if path else "", "", "", "", "", "", "", *[""] * 8, "なし", m, ""])
             continue
         warns = list(it.warnings) + m.warns + ([year_warns[folder]] if folder in year_warns else [])
+        sei = norm_name(_s(it.basic.get("姓")))
+        if sei and sei not in norm_name(folder) and sei not in norm_name(path.stem):
+            m.infos.append(f"フォルダ名と依頼書の氏名({it.name})が違う。別の人の依頼書が入っていないか確認")
         code = m.code
         if code and code in seen:
             warns.append(f"事業者コード {code} が「{seen[code]}」と重複")

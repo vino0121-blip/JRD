@@ -575,3 +575,13 @@ def test_batch_old_year_only_stops(cfg):
 def test_batch_only_folder(cfg):
     s = run_batch(cfg, only_folders=["架空 太郎3"])
     assert s["フォルダ数"] == 1 and list(read_list(cfg)) == ["架空 太郎3"]
+
+
+def test_batch_folder_name_mismatch_noted(cfg):
+    """ファイル名は使わない。フォルダ名と依頼書の中の氏名が違えば、お知らせに出す。"""
+    d = cfg.root / "data" / "依頼書"
+    (d / "架空 太郎2").rename(d / "見本 花子")
+    run_batch(cfg)
+    lst = read_list(cfg)
+    assert "フォルダ名と依頼書の氏名" in lst["見本 花子"]["お知らせ"]
+    assert "フォルダ名と依頼書の氏名" not in lst["架空 太郎1"]["お知らせ"]
