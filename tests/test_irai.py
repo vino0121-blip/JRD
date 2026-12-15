@@ -673,3 +673,16 @@ def test_formula_sheet_names_without_quotes(tmp_path):
     after = read_irai(p)
     assert after.warnings == [] and after.kessan_values() == before.kessan_values()
     assert after.kessan_tables() == before.kessan_tables() and len(after.bukken) == 3
+
+
+def test_loan_name_without_room_number(one):
+    """借入金の物件名に部屋番号が付いていなくても、物件名だけで物件情報と結び付ける。"""
+    p, exp = one
+    it0 = read_irai(p)
+    room = _s_room = it0.bukken[0].get("部屋番号")
+    assert room                                         # 架空の依頼書は部屋番号あり
+    name = it0.bukken[0]["物件名"]
+    edit(p, "収支内訳書作成依頼", C73=f"{name}")        # 部屋番号なしで書く
+    it = read_irai(p)
+    assert not any("物件情報にない" in w for w in it.warnings)
+    assert it.kessan_values()["土地等を取得するための負債の利子"] == it0.kessan_values()["土地等を取得するための負債の利子"]

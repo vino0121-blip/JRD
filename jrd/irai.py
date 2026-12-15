@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -191,13 +192,21 @@ class Irai:
                     "金額": yen(r.get("金額")), "算入額": yen(r.get("金額"))} for r in self.repairs]
         return {"借入金利子の内訳": loans, "修繕費の内訳": repairs}
 
+    def loan_bukken(self, ln: dict) -> list[dict]:
+        """借入金の行がどの物件のものか。「物件名+部屋番号」で探し、なければ「物件名」だけで探す
+        (依頼書によって、借入金の物件名に部屋番号が付いていたりいなかったりする)。空白・全角半角は無視。"""
+        key = _nk(_s(ln.get("物件名")))
+        if not key:
+            return []
+        full = [b for b in self.bukken if _nk(_s(b.get("物件名")) + _s(b.get("部屋番号"))) == key]
+        return full or [b for b in self.bukken if _nk(_s(b.get("物件名"))) == key]
+
     def kessan_values(self) -> dict[str, int]:
         """決算書(損益計算書)の画面入力に使う金額。"""
-        land = {b["slot"]: num(b.get("利息の土地割合")) for b in self.bukken}
-        by_name = {_s(b.get("物件名")) + _s(b.get("部屋番号")): b["slot"] for b in self.bukken}
         land_interest = 0.0
         for ln in self.loans:
-            ratio = _land_ratio(land.get(by_name.get(_s(ln.get("物件名")).replace(" ", ""), -1), 0))
+            hits = self.loan_bukken(ln)
+            ratio = _land_ratio(num(hits[0].get("利息の土地割合"))) if hits else 0.0
             land_interest += num(ln.get("借入金利息")) * ratio
         return {
             "賃貸料": yen(sum(num(i.get("年間合計賃料")) for i in self.income)),
@@ -230,6 +239,11 @@ def _s(v) -> str:
     if isinstance(v, float) and v.is_integer():
         v = int(v)
     return str(v).strip()
+
+
+def _nk(v: str) -> str:
+    """名前の照合用: 全角半角をそろえ、空白を除く。"""
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", v or ""))
 
 
 def _land_ratio(v: float) -> float:
@@ -478,11 +492,15 @@ def check_totals(book: Book, it: Irai) -> list[str]:
     other = yen(sum(num(ln.get("その他")) for ln in it.loans))
     if other:
         it.infos.append(f"借入金の「その他」が {other:,}円あります(どこにも入れていません)")
-    names = {_s(b.get("物件名")) + _s(b.get("部屋番号")) for b in it.bukken}
     for ln in it.loans:
-        n = _s(ln.get("物件名")).replace(" ", "")
-        if n and n not in names and num(ln.get("借入金利息")):
+        n = _s(ln.get("物件名"))
+        if not n or not num(ln.get("借入金利息")):
+            continue
+        hits = it.loan_bukken(ln)
+        if not hits:
             out.append(f"借入金の物件名「{n}」が物件情報にない(土地割合が使えない)")
+        elif len({_land_ratio(num(b.get("利息の土地割合"))) for b in hits}) > 1:
+            out.append(f"借入金の物件名「{n}」に当たる物件が{len(hits)}つあり、利息の土地割合が違う(どれを使うか決められない)")
     return out
 
 
