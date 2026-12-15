@@ -514,32 +514,36 @@ def pick_by_year(files: list[Path], year: int | None) -> tuple[list[Path], str]:
     return files, ""
 
 
-def find_irai_files(root: Path, only: list[str] | None = None) -> dict[str, list[Path]]:
-    """root の下の「個人名フォルダ」ごとに、依頼書らしいExcelを集める(ファイル名は問わない)。
-    only: このフォルダ名だけ見る(ほかのフォルダのExcelは開かない)。"""
-    found: dict[str, list[Path]] = {}
-    if only:
-        paths = [p for name in only for p in sorted((root / name).rglob("*"))]
-        for name in only:
-            if not (root / name).is_dir():
-                found[name] = []
-    else:
-        paths = sorted(root.rglob("*"))
-    for p in paths:
-        if p.suffix.lower() not in (".xlsx", ".xlsm") or p.name.startswith("~$"):
-            continue
-        rel = p.relative_to(root)
-        person = rel.parts[0] if len(rel.parts) > 1 else p.stem
-        try:
-            wb = load_workbook(p, read_only=True)
-            ok = REQUIRED <= set(wb.sheetnames)
-            wb.close()
-        except Exception:
-            ok = False
-        if ok:
-            found.setdefault(person, []).append(p)
-        else:
-            found.setdefault(person, [])
+def find_irai_files(root: Path, only: list[str] | None = None, depth: int = 1,
+                    exclude: tuple[str, ...] = (), groups: dict[str, str] | None = None) -> dict[str, list[Path]]:
+    """root の下の「個人名フォルダ」ごとに、依頼書らしいExcelを集める(ファイル名は問わない。中のシートで見分ける)。
+    depth:   個人名フォルダが root から何階層目か(1 = すぐ下。2 = 「依頼の種類」フォルダの下)
+    exclude: この文字を名前に含むフォルダは見ない(【提出用】など)
+    only:    この個人名フォルダだけ見る(ほかのフォルダのExcelは開かない)
+    groups:  渡すと {個人名フォルダ: 上の階層のフォルダ名} を入れて返す(依頼の種類の判定用)"""
+    def skip(path: Path) -> bool:
+        return any(x and x in part for part in path.relative_to(root).parts for x in exclude)
+
+    level = [root]
+    for _ in range(depth):
+        level = [d for parent in level for d in sorted(parent.iterdir()) if d.is_dir() and not skip(d)]
+    people = [d for d in level if not only or d.name in only]
+    found: dict[str, list[Path]] = {name: [] for name in (only or [])}
+    for d in people:
+        found.setdefault(d.name, [])
+        if groups is not None and depth > 1:
+            groups[d.name] = d.relative_to(root).parts[0]
+        for p in sorted(d.rglob("*")):
+            if p.suffix.lower() not in (".xlsx", ".xlsm") or p.name.startswith("~$") or skip(p):
+                continue
+            try:
+                wb = load_workbook(p, read_only=True)
+                ok = REQUIRED <= set(wb.sheetnames)
+                wb.close()
+            except Exception:
+                ok = False
+            if ok:
+                found[d.name].append(p)
     return found
 
 

@@ -585,3 +585,21 @@ def test_batch_folder_name_mismatch_noted(cfg):
     lst = read_list(cfg)
     assert "フォルダ名と依頼書の氏名" in lst["見本 花子"]["お知らせ"]
     assert "フォルダ名と依頼書の氏名" not in lst["架空 太郎1"]["お知らせ"]
+
+
+def test_batch_kind_folders_and_exclude(cfg):
+    """2026フォルダ → 依頼の種類フォルダ → 個人名フォルダ。【提出用】は見ない。"""
+    d = cfg.root / "data" / "依頼書"
+    full, only = d / "確定申告まで", d / "収支内訳書のみ"
+    full.mkdir(); only.mkdir()
+    (d / "架空 太郎1").rename(full / "架空 太郎1")
+    (d / "架空 太郎2").rename(only / "架空 太郎2")
+    (d / "架空 太郎3").rename(only / "【提出用】架空 太郎3")
+    shutil.rmtree(d / "架空 太郎4")
+    cfg.settings["irai"]["person_depth"] = 2
+    s = run_batch(cfg)
+    lst = read_list(cfg)
+    assert set(lst) == {"架空 太郎1", "架空 太郎2"} and s["フォルダ数"] == 2
+    assert lst["架空 太郎1"]["依頼の種類"] == "申告まで全部" and lst["架空 太郎2"]["依頼の種類"] == "決算書だけ"
+    run_batch(cfg, only_folders=["架空 太郎2"])
+    assert list(read_list(cfg)) == ["架空 太郎2"]
