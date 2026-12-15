@@ -119,5 +119,14 @@ def run_input(cfg: Config, a) -> int:
     return 0
 
 
+def _main_safe() -> int:
+    try:
+        return main()
+    except PermissionError as e:
+        print(f"ファイルに書き込めません: {e.filename}")
+        print("Excelなどで開いたままになっていないか確認して、閉じてからもう一度実行してください。")
+        return 1
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(_main_safe())
