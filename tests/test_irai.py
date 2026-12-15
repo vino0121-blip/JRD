@@ -309,15 +309,15 @@ def test_tables_grouped_by_bank(one):
 
 
 def test_guarantee_fee_blue(one):
-    """青色: 保証料は支払手数料。保険料は未決なのでお知らせだけ。"""
+    """青色: 保証料は支払手数料、保険料はその他の経費。"""
     p, exp = one
     edit(p, "収支内訳書作成依頼", H73=5_000, I73=2_000)
     it = read_irai(p)
     k = it.kessan_values()
-    assert it.warnings == [] and k["支払手数料"] == 5_000
+    assert it.warnings == [] and k["支払手数料"] == 5_000 and k["その他の経費"] == 2_000
     assert k["交通費・雑費"] == exp["misc"]
     assert any("支払手数料に入れました" in x for x in it.infos)
-    assert any("保険料が 2,000円" in x for x in it.infos)
+    assert any("その他の経費に入れました" in x for x in it.infos)
 
 
 def test_guarantee_fee_white_goes_to_misc(tmp_path):

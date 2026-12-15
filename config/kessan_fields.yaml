@@ -49,6 +49,7 @@ blue:                     # 青色申告決算書(不動産所得用)
     - {name: ⑭消耗品費,     from: 消耗品費,     tabs_before: 1}
     - {name: ⑮科目名,       text: 支払手数料,   tabs_before: 1, only_if: 支払手数料}
     - {name: ⑮支払手数料,   from: 支払手数料,   tabs_before: 1}
+    - {name: その他の経費,   from: その他の経費, tabs_before: 1}   # 借入金の保険料
     - {name: 土地等を取得するための負債の利子, from: 土地等を取得するための負債の利子, tabs_before: 1}
   # 内訳の表(1行ずつ入力)。⑨借入金利子は内訳の表から自動で入る【要確認: 青色の内訳の行数】
   tables:

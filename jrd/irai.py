@@ -213,8 +213,9 @@ class Irai:
             # 白色: 借入金の保証料・保険料と、少額資産(消耗品費)は雑費に入れる(2026-11-30 決定)
             "交通費・雑費": self.misc_total + yen(self._purchase("雑費"))
                           + (0 if self.is_blue else self.loan_fees() + yen(self._purchase("少額資産"))),
-            # 青色: 借入金の保証料は支払手数料(2026-12-15 決定)。保険料は未決
+            # 青色: 借入金の保証料は支払手数料、保険料はその他の経費(2026-12-15 決定)
             "支払手数料": yen(sum(num(ln.get("保証料")) for ln in self.loans)) if self.is_blue else 0,
+            "その他の経費": yen(sum(num(ln.get("保険料")) for ln in self.loans)) if self.is_blue else 0,
             # 少額資産 → 消耗品費(物件情報の「少額資産」列)
             "消耗品費": yen(self._purchase("少額資産")) if self.is_blue else 0,   # 青色は⑭消耗品費の行
             "土地等を取得するための負債の利子": yen(land_interest),
@@ -461,7 +462,7 @@ def check_totals(book: Book, it: Irai) -> list[str]:
         if guar:
             it.infos.append(f"借入金の保証料 {guar:,}円を支払手数料に入れました")
         if ins:
-            it.infos.append(f"借入金の保険料が {ins:,}円あります(青色の扱いが未決のため、どこにも入れていません)")
+            it.infos.append(f"借入金の保険料 {ins:,}円をその他の経費に入れました")
     elif fees:
         it.infos.append(f"借入金の保証料・保険料 {fees:,}円を雑費に入れました")
     other = yen(sum(num(ln.get("その他")) for ln in it.loans))
