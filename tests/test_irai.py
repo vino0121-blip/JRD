@@ -406,6 +406,7 @@ def test_genka_depreciation_matches_real_sample():
 def test_genka_list_in_batch(cfg):
     p = next((cfg.root / "data" / "依頼書" / "架空 太郎1").glob("*.xlsx"))
     _new_bukken(p, W15=300_000)
+    cfg.settings["genka"]["target_year"] = 2025       # 架空の依頼書の物件は2025年取得
     s = run_batch(cfg)
     assert s["新規物件の資産"] == 3                     # 建物・設備・一括償却資産
     with open(cfg.out_dir / "減価償却_新規物件一覧.csv", encoding="utf-8-sig") as f:
