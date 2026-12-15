@@ -80,7 +80,7 @@ def run_steps(driver, steps: list[dict], ctx: dict):
         elif "steps" in s:             # 共通の手順をまとめて呼ぶ
             run_steps(driver, s["steps"], ctx)
         elif "wait_title" in s:
-            driver.wait_title(s["wait_title"], float(s.get("timeout", 10)))
+            driver.wait_title(s["wait_title"], float(s.get("timeout", 10)), bool(s.get("exact")))
         elif "if_title" in s:          # その画面が出ているときだけ押す(確認のメッセージなど)
             if driver.title_is(s["if_title"]):
                 driver.keys(s["then_keys"])

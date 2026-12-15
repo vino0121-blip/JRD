@@ -48,7 +48,7 @@ class DryRunDriver:
     def expect_title(self, part: str):
         self.log.append(f"EXPECT_TITLE {part}")
 
-    def wait_title(self, part: str, timeout: float = 10):
+    def wait_title(self, part: str, timeout: float = 10, exact: bool = False):
         self.log.append(f"WAIT_TITLE {part}")
 
     def title_is(self, title: str) -> bool:
@@ -123,11 +123,13 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         if part not in title:
             raise Abort(f"想定した画面ではない: '{title}'('{part}' を含むはず)")
 
-    def wait_title(self, part: str, timeout: float = 10):
-        """前面の画面の名前が part になるまで待つ(Citrixは表示が遅れることがあるため)。"""
+    def wait_title(self, part: str, timeout: float = 10, exact: bool = False):
+        """前面の画面の名前が part になるまで待つ(Citrixは表示が遅れることがあるため)。
+        exact: 名前がちょうど part のときだけ(本体「… for Cube」と確認メッセージを見分ける)。"""
         end = time.time() + timeout
         while time.time() < end:
-            if part in self._foreground_title():
+            t = self._foreground_title().strip()
+            if (t == part) if exact else (part in t):
                 time.sleep(0.3)
                 return
             time.sleep(0.2)
