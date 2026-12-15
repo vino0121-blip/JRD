@@ -57,6 +57,11 @@ class DryRunDriver:
     def screenshot(self, path: Path):
         self.log.append(f"SCREENSHOT {path.name}")
 
+    def ensure_app(self, launch: dict) -> bool:
+        """達人を開いて前面に出す(練習運転では記録だけ)。開いたとき True。"""
+        self.log.append("LAUNCH 所得税の達人")
+        return True
+
 
 class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
     def __init__(self, window_title_re: str, stop_file: Path, key_pause: float = 0.02):
@@ -115,9 +120,64 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         win = self._desktop.window(title_re=self.title_re.pattern)
         return win.child_window(**spec).window_text()
 
+    def _find_window(self):
+        wins = [w for w in self._desktop.windows() if self.title_re.match(w.window_text() or "")]
+        return wins[0] if wins else None
+
+    def _bring_front(self, win):
+        try:
+            if win.is_minimized():
+                win.restore()
+            win.set_focus()
+        except Exception:
+            pass
+        time.sleep(0.5)
+
+    def ensure_app(self, launch: dict) -> bool:
+        """達人がもう開いていれば前面に出す。開いていなければ起動して、画面が出るまで待つ。
+        開いたとき True(このあと after_launch の操作をする)。"""
+        win = self._find_window()
+        if win is not None:
+            self._bring_front(win)
+            return False
+        target = launch.get("exe") or find_shortcut(launch.get("shortcut_name", "所得税の達人"))
+        if not target:
+            raise Abort("所得税の達人の起動ファイルが見つかりません。config/kessan_fields.yaml の "
+                        "app.launch.exe に場所を書いてください")
+        import os
+        os.startfile(target)
+        end = time.time() + float(launch.get("start_timeout", 120))
+        while time.time() < end:
+            if self.stop_file.exists():
+                raise Abort("STOP ファイルがあるため停止")
+            time.sleep(1)
+            win = self._find_window()
+            if win is not None:
+                self._bring_front(win)
+                return True
+        raise Abort(f"所得税の達人の画面が {launch.get('start_timeout', 120)} 秒たっても出ません")
+
     def screenshot(self, path: Path):
         try:
             from PIL import ImageGrab
             ImageGrab.grab().save(path)
         except Exception:
             pass
+
+
+def find_shortcut(name: str) -> str | None:  # pragma: no cover - Windows 上でのみ意味がある
+    """スタートメニュー・デスクトップから、名前に name を含むショートカットを探す。"""
+    import os
+    roots = []
+    for env, sub in [("ProgramData", r"Microsoft\Windows\Start Menu\Programs"),
+                     ("APPDATA", r"Microsoft\Windows\Start Menu\Programs"),
+                     ("PUBLIC", "Desktop"), ("USERPROFILE", "Desktop"), ("OneDrive", "Desktop"),
+                     ("OneDrive", "デスクトップ")]:
+        if os.environ.get(env):
+            roots.append(Path(os.environ[env]) / sub)
+    hits = []
+    for root in roots:
+        if root.exists():
+            hits += [p for p in root.rglob("*.lnk") if name in p.stem]
+    hits.sort(key=lambda p: (len(p.stem), str(p)))   # 「所得税の達人」そのものを優先
+    return str(hits[0]) if hits else None

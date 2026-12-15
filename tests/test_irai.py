@@ -446,3 +446,23 @@ def test_white_shogaku_goes_to_misc(tmp_path):
     edit(p, "収支内訳書作成依頼", X15=50_000)
     k = read_irai(p).kessan_values()
     assert k["交通費・雑費"] == exp["misc"] + 50_000 and k["消耗品費"] == 0
+
+
+def test_input_launches_app_first(cfg):
+    """達人を開くところから始める(開くのは最初の1回だけ)。"""
+    run_batch(cfg)
+    d = DryRunDriver()
+    run(cfg, d, RunOptions())
+    assert d.log[0] == "LAUNCH 所得税の達人" and d.log.count("LAUNCH 所得税の達人") == 1
+
+
+def test_input_launch_failure_stops(cfg):
+    from jrd.drivers import Abort
+    run_batch(cfg)
+
+    class NoApp(DryRunDriver):
+        def ensure_app(self, launch):
+            raise Abort("起動ファイルが見つかりません")
+    d = NoApp()
+    res = run(cfg, d, RunOptions())
+    assert "達人を開けませんでした" in res.aborted and not any(x.startswith("TYPE") for x in d.log)

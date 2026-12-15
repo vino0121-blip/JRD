@@ -181,6 +181,8 @@ def run(cfg: Config, driver, opts: RunOptions) -> RunResult:
     if opts.carry:
         targets = [r for r in targets if r["繰越有無"] == opts.carry]
 
+    launch = cfg.kessan["app"].get("launch")
+    launched = launch is None
     count = 0
     for r in targets:
         pid, name = r["顧客コード"], r["氏名"]
@@ -209,6 +211,14 @@ def run(cfg: Config, driver, opts: RunOptions) -> RunResult:
                 res.aborted = f"{pid}: 事前チェックで停止 → {e}"
                 break
             continue  # 画面に触っていないので、次の人に進んでも安全
+        if not launched:   # 入力できる最初の人の直前に、達人を開く(開いていれば前面に出す)
+            try:
+                if driver.ensure_app(launch):
+                    run_steps(driver, launch.get("after_launch"), {"id": "", "name": ""})
+                launched = True
+            except Abort as e:
+                res.aborted = f"達人を開けませんでした → {e}"
+                break
         try:
             status = input_person(cfg, driver, form, vals, row, pid, name, carry, opts, tables)
             prog.record(pid, status, name=name, kind=r["決算書キー"], carry=r["繰越有無"],

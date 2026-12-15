@@ -72,6 +72,8 @@ python -m jrd batch
 ```bash
 python -m jrd input --dry-run --kind blue --carry あり --limit 1
 ```
+所得税の達人は、入力の前にこのツールが開く(もう開いていれば前面に出す)。スタートメニューかデスクトップの「所得税の達人」のショートカットを使う。見つからないときは `config/kessan_fields.yaml` の `app.launch.exe` に場所を書く。
+
 `--dry-run` は押すキーを表示するだけ。達人のPCで `--dry-run` を外し、まず `--skip-save`(保存しない)で画面を目で確認。
 `blue/shushi × あり/なし` の4通りを1人ずつ試してから全員へ。
 
@@ -80,7 +82,7 @@ python -m jrd input --dry-run --kind blue --carry あり --limit 1
 1. 新しい物件の減価償却の画面入力も自動にするか(件数しだい)
 2. 借入金の保証料・保険料: 白色は雑費(決定)。青色の保証料は支払手数料、保険料はその他の経費(決定)
 3. 新規の人のコード: 達人の一番大きいコードの続き番号(決定)
-4. 決算書画面での Tab の回数、画面の開き方、新規の人の枠の作り方(`config/kessan_fields.yaml`)
+4. 達人を開いてから決算書画面までの操作(年度・データの選択など)、決算書画面での Tab の回数、新規の人の枠の作り方(`config/kessan_fields.yaml`)
 
 ## テスト
 

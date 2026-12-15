@@ -34,7 +34,7 @@ def main(argv=None) -> int:
     g.add_argument("--keep-going", action="store_true", help="事前チェックで弾かれた人を飛ばして続ける")
     g.add_argument("--skip-save", action="store_true", help="入力だけして保存しない")
     g.add_argument("--retry", nargs="*", default=[], help="前回途中で止まった人をやり直す(画面を確認してから)")
-    g.add_argument("--start-delay", type=float, default=5, help="開始前の待ち秒数(その間に達人を前面に)")
+    g.add_argument("--start-delay", type=float, default=5, help="開始前の待ち秒数")
     a = ap.parse_args(argv)
     cfg = Config.load(a.config)
 
@@ -68,7 +68,7 @@ def run_input(cfg: Config, a) -> int:
             print("画面入力は所得税の達人が入った Windows PC でのみ実行できます(--dry-run は可)", file=sys.stderr)
             return 2
         driver = WindowsDriver(cfg.kessan["app"]["window_title_re"], stop)
-        print(f"{a.start_delay}秒後に開始します。所得税の達人を前面に出してください。"
+        print(f"{a.start_delay}秒後に開始します。所得税の達人はこちらで開きます(開いていれば前面に出します)。"
               "止めるときはマウスを画面の左上隅へ。")
         time.sleep(a.start_delay)
     opts = RunOptions(only=set(a.only) if a.only else None, kind=a.kind, carry=a.carry, limit=a.limit,
