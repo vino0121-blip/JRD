@@ -4,15 +4,13 @@ irai:
   # 個人名フォルダが並ぶフォルダ(その下のExcelを、ファイル名に関係なく依頼書として探す)
   # Windowsの例: C:/Users/omotsuna/OneDrive - 税理士法人つなぐ/★個人フォルダー/高橋/JRD/依頼書
   root: data/依頼書
-  # 任意: フォルダ名と事業者コードの対応表(列: フォルダ名,事業者コード)。無い人は氏名で達人の一覧と照合
+  # 任意: フォルダ名と事業者コードの対応表(列: フォルダ名,事業者コード)。無い人は氏名・生年月日で照合
   code_map: data/顧客コード対応.csv
 
-# 所得税の達人から書き出した「既にいる人の一覧」【要確認: 書き出せる列名】
+# 所得税の達人から書き出した事業者情報(事業者情報_DATABASE既定_*.CSV をそのまま置く)
 existing_list:
-  path: data/tatsujin_existing.csv
+  path: data/事業者情報.csv
   encoding: auto               # auto = utf-8-sig → cp932 の順に試す
-  id_column: 事業者コード
-  name_column: 事業者名
 
 output:
   dir: out

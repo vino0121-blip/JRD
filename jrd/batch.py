@@ -3,15 +3,17 @@
 out/依頼書一覧.csv   1人1行。物件数・金額・警告。まずこれを見る
 out/plan.csv         画面入力(決算書)の対象と、繰り越し/新規の判定
 out/import/<コード>_<フォルダ名>/*.CSV   達人に取り込むCSV(警告のない人だけ)
-out/only_in_tatsujin.csv  達人にいるが依頼書が見つからない人
+out/only_in_tatsujin.csv  達人にいるが今年の依頼書がない人
+out/事業者情報_新規追加.csv  達人にいない新規の人(事業者情報と同じ形。仮コード付き)
 """
 from __future__ import annotations
 
 from pathlib import Path
 
-from .common import Config, norm_name, read_csv_auto, write_csv
+from .common import Config, read_csv_auto, write_csv
 from .irai import find_irai_files, read_irai
 from .genka import LIST_HEADER as GENKA_HEADER, plan_assets
+from .jigyosha import Jigyosha
 from .tatsujin import write_all
 
 LIST_HEADER = ["フォルダ", "ファイル", "事業者コード", "コードの決め方", "氏名", "青白", "繰越有無", "物件数",
@@ -30,48 +32,52 @@ def _code_map(cfg: Config) -> dict[str, str]:
 def run_batch(cfg: Config) -> dict:
     root = cfg.path(cfg.settings["irai"]["root"])
     el = cfg.settings["existing_list"]
-    existing = read_csv_auto(cfg.path(el["path"]), el.get("encoding", "auto")) if cfg.path(el["path"]).exists() else []
-    ex_codes = {r[el["id_column"]]: r for r in existing}
-    by_name: dict[str, list[str]] = {}
-    for r in existing:
-        by_name.setdefault(norm_name(r[el["name_column"]]), []).append(r[el["id_column"]])
+    db = Jigyosha(cfg.path(el["path"]), el.get("encoding", "auto"))
     cmap = _code_map(cfg)
-
-    lst, plan, used_codes, genka_list = [], [], set(), []
     gcfg = cfg.settings.get("genka", {})
     out_import = cfg.out_dir / "import"
+
+    # 1回目: 全員を読んで、達人の事業者と照合する
+    people = []      # (folder, path, it, Match) または (folder, path, None, エラー文)
     for folder, files in find_irai_files(root).items():
         if len(files) != 1:
             msg = "依頼書が見つからない" if not files else f"依頼書が{len(files)}個ある: " + " / ".join(f.name for f in files)
-            lst.append([folder, "", "", "", "", "", "", "", *[""] * 8, "なし", msg, ""])
+            people.append((folder, None, None, msg))
             continue
-        path = files[0]
         try:
-            it = read_irai(path, folder)
+            it = read_irai(files[0], folder)
         except Exception as e:  # 壊れたファイル・ひな形違い
-            lst.append([folder, path.name, "", "", "", "", "", "", *[""] * 8, "なし", f"読めない: {e}", ""])
+            people.append((folder, files[0], None, f"読めない: {e}"))
             continue
-        warns = list(it.warnings)
-        code, how = cmap.get(folder, ""), "対応表"
-        if not code:
-            hits = by_name.get(norm_name(it.name), [])
-            if len(hits) == 1:
-                code, how = hits[0], "氏名一致"
-            elif len(hits) > 1:
-                how = "同姓同名あり"
-                warns.append(f"達人に同じ氏名が{len(hits)}人: {', '.join(hits)}(対応表で指定してください)")
-            else:
-                how = "新規(コード未定)"
-        if code and code in used_codes:
-            warns.append(f"事業者コード {code} が他のフォルダと重複")
-        used_codes.add(code)
-        carry = "あり" if code in ex_codes else "なし"
+        people.append((folder, files[0], it, db.match(it, cmap.get(folder, ""))))
+
+    # 新規の人に仮コードを振る(フォルダ名の順)
+    new_people = [m for _, _, it, m in people if it is not None and m.how == "新規"]
+    for m, code in zip(new_people, db.next_codes(len(new_people))):
+        m.code, m.how = code, "新規(仮コード)"
+
+    # 2回目: CSV・一覧を書く
+    lst, plan, genka_list, new_rows = [], [], [], []
+    seen: dict[str, str] = {}
+    for folder, path, it, m in people:
+        if it is None:
+            lst.append([folder, path.name if path else "", "", "", "", "", "", "", *[""] * 8, "なし", m, ""])
+            continue
+        warns = list(it.warnings) + m.warns
+        code = m.code
+        if code and code in seen:
+            warns.append(f"事業者コード {code} が「{seen[code]}」と重複")
+        if code:
+            seen.setdefault(code, folder)
+        carry = "あり" if code in db.by_code else "なし"
         k = it.kessan_values()
         wrote = "なし"
         if not warns and code:
             try:
                 write_all(it, code, out_import)
                 wrote = "あり"
+                if carry == "なし":
+                    new_rows.append(db.new_row(it, code))
             except UnicodeEncodeError as e:
                 warns.append(f"Shift_JISで書けない文字 '{e.object[e.start:e.end]}'(外字・機種依存文字)")
         elif not code:
@@ -79,17 +85,21 @@ def run_batch(cfg: Config) -> dict:
         if gcfg:
             _, report = plan_assets(it, gcfg)
             genka_list.extend(report)
-        lst.append([folder, path.name, code, how, it.name, "青色" if it.is_blue else "白色", carry, len(it.bukken),
+        lst.append([folder, path.name, code, m.how, it.name, "青色" if it.is_blue else "白色", carry, len(it.bukken),
                     k["賃貸料"], k["礼金・権利金・更新料"], k["租税公課"], k["損害保険料"], k["修繕費"],
-                    k["借入金利子"], k["管理費"], k["交通費・雑費"], wrote, " / ".join(warns), " / ".join(it.infos)])
+                    k["借入金利子"], k["管理費"], k["交通費・雑費"], wrote, " / ".join(warns),
+                    " / ".join(it.infos + m.infos)])
         if code and not warns and it.bukken:
             plan.append([code, it.name, "blue" if it.is_blue else "shushi", carry, folder, str(path)])
 
-    only = [[c, r[el["name_column"]]] for c, r in ex_codes.items() if c not in used_codes]
+    only = [[c, r.get("事業者名", "")] for c, r in db.by_code.items() if c not in seen]
     write_csv(cfg, "依頼書一覧.csv", LIST_HEADER, lst)
     write_csv(cfg, "plan.csv", PLAN_HEADER, plan)
     write_csv(cfg, "only_in_tatsujin.csv", ["事業者コード", "事業者名"], only)
     write_csv(cfg, "減価償却_新規物件一覧.csv", GENKA_HEADER, genka_list)
+    if new_rows and db.header:
+        db.write_new(cfg.out_dir / "事業者情報_新規追加.csv", new_rows)
     return {"フォルダ数": len(lst), "CSV出力": sum(1 for r in lst if r[16] == "あり"),
-            "要確認": sum(1 for r in lst if r[17]), "画面入力の対象": len(plan), "達人にだけいる人": len(only),
+            "要確認": sum(1 for r in lst if r[17]), "画面入力の対象": len(plan),
+            "達人にいて今年依頼のない人": len(only), "新規の人": len(new_rows),
             "新規物件の資産": len(genka_list)}

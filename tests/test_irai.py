@@ -99,11 +99,31 @@ def cfg(tmp_path):
     names = ["2025依頼書.xlsx", "記入済み.xlsx", "最終版(2).xlsx", "コピー.xlsx"]
     for i in range(4):
         make_one(root / f"架空 太郎{i + 1}" / names[i], seed=i, blue=i % 2 == 0, n_bukken=1 + i % 3, mei=f"太郎{i + 1}")
-    (tmp_path / "data" / "tatsujin_existing.csv").write_bytes(
-        "事業者コード,事業者名\r\n5000000001,架空　太郎1\r\n5000000003,架空太郎3\r\n".encode("cp932"))
+    write_db(tmp_path / "data" / "事業者情報.csv", [
+        ("5000000001", "架空　太郎1", "カクウ　タロウ", "19800505", "青色"),
+        ("5000000003", "架空太郎3", "カクウ　タロウ", "19800505", "白色"),   # 青白が依頼書(青色)と違う
+        ("5000000007", "別人　次郎", "ベツジン　ジロウ", "19700101", "白色")])
     (tmp_path / "data" / "顧客コード対応.csv").write_text("フォルダ名,事業者コード\n架空 太郎2,5000000002\n",
                                                         encoding="utf-8")
     return Config.load(tmp_path / "config", tmp_path)
+
+
+DB_HEADER = ["事業者コード", "事業者名フリガナ", "事業者名", "事業者法人個人区分", "事業者青白区分",
+             "事業者郵便番号1", "事業者郵便番号2", "事業者所在地", "事業者電話番号1", "事業者電話番号2",
+             "事業者電話番号3", "事業者メールアドレス", "業務区分(税務代理)", "事業者生年月日", "事業者職業",
+             "事業者個人所轄税務署", "個人利用者識別番号"]
+
+
+def write_db(path, people):
+    """架空の事業者情報(達人から書き出した形。cp932・CRLF)。"""
+    lines = [",".join(DB_HEADER)]
+    for code, name, kana, birth, ao in people:
+        r = dict.fromkeys(DB_HEADER, "")
+        r.update({"事業者コード": code, "事業者名": name, "事業者名フリガナ": kana, "事業者生年月日": birth,
+                  "事業者青白区分": ao, "事業者法人個人区分": "個人", "業務区分(税務代理)": "1"})
+        lines.append(",".join(r.values()))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(("\r\n".join(lines) + "\r\n").encode("cp932"))
 
 
 def read_list(cfg):
@@ -117,8 +137,70 @@ def test_batch_codes_and_carry(cfg):
     assert lst["架空 太郎1"]["コードの決め方"] == "氏名一致" and lst["架空 太郎1"]["繰越有無"] == "あり"
     assert lst["架空 太郎3"]["事業者コード"] == "5000000003"          # 空白の違いは無視
     assert lst["架空 太郎2"]["コードの決め方"] == "対応表" and lst["架空 太郎2"]["繰越有無"] == "なし"
-    assert lst["架空 太郎4"]["CSV出力"] == "なし" and "コードが決まらない" in lst["架空 太郎4"]["警告"]
-    assert s["CSV出力"] == 3 and s["画面入力の対象"] == 3
+    assert "青白が達人(白色)" in lst["架空 太郎3"]["お知らせ"]
+    # 達人にいない人は、既存の最大コードの次から仮コード
+    assert lst["架空 太郎4"]["事業者コード"] == "5000000008" and lst["架空 太郎4"]["コードの決め方"] == "新規(仮コード)"
+    assert lst["架空 太郎4"]["CSV出力"] == "あり"
+    assert s["CSV出力"] == 4 and s["画面入力の対象"] == 4 and s["新規の人"] == 2
+    only = (cfg.out_dir / "only_in_tatsujin.csv").read_text(encoding="utf-8-sig")
+    assert "5000000007" in only and "5000000001" not in only
+
+
+def test_batch_new_people_file(cfg):
+    run_batch(cfg)
+    raw = (cfg.out_dir / "事業者情報_新規追加.csv").read_bytes()
+    assert b"\r\n" in raw
+    rows = list(csv.DictReader(io.StringIO(raw.decode("cp932"))))
+    assert list(rows[0].keys()) == DB_HEADER                 # 達人の事業者情報と同じ列
+    r = {x["事業者コード"]: x for x in rows}
+    assert set(r) == {"5000000002", "5000000008"}            # 対応表のコードでも達人にいなければ新規
+    assert r["5000000008"]["事業者名"] == "架空\u3000太郎4"
+    assert r["5000000008"]["事業者名フリガナ"] == "カクウ\u3000タロウ"
+    assert r["5000000008"]["事業者生年月日"] == "19800505"
+    assert r["5000000008"]["事業者法人個人区分"] == "個人" and r["5000000008"]["業務区分(税務代理)"] == "1"
+    assert r["5000000002"]["事業者青白区分"] == "白色"
+
+
+def test_batch_same_name_by_birthday(cfg):
+    write_db(cfg.root / "data" / "事業者情報.csv", [
+        ("5000000010", "架空　太郎1", "カクウ　タロウ", "19500101", "青色"),
+        ("5000000011", "架空　太郎1", "カクウ　タロウ", "19800505", "青色")])
+    run_batch(cfg)
+    lst = read_list(cfg)
+    assert lst["架空 太郎1"]["事業者コード"] == "5000000011"
+    assert lst["架空 太郎1"]["コードの決め方"] == "同姓同名を生年月日で特定"
+
+
+def test_batch_same_name_unresolved(cfg):
+    write_db(cfg.root / "data" / "事業者情報.csv", [
+        ("5000000010", "架空　太郎1", "カクウ　タロウ", "", "青色"),
+        ("5000000011", "架空　太郎1", "カクウ　タロウ", "", "青色")])
+    run_batch(cfg)
+    r = read_list(cfg)["架空 太郎1"]
+    assert r["CSV出力"] == "なし" and "同じ氏名が2人" in r["警告"]
+
+
+def test_batch_kana_birthday_fallback(cfg):
+    """旧字体などで氏名の字が違っても、フリガナと生年月日が一致すればその人。"""
+    write_db(cfg.root / "data" / "事業者情報.csv", [("5000000020", "架空　太朗4", "ｶｸｳ ﾀﾛｳ", "19800505", "青色")])
+    run_batch(cfg)
+    r = read_list(cfg)["架空 太郎4"]
+    assert r["事業者コード"] == "5000000020" and "字が達人と違う" in r["お知らせ"]
+
+
+def test_batch_code_map_wrong_person_warns(cfg):
+    """対応表のコードが達人では別の名前の人 → 他人のデータに上書きしないよう止める。"""
+    (cfg.root / "data" / "顧客コード対応.csv").write_text("フォルダ名,事業者コード\n架空 太郎2,5000000007\n",
+                                                       encoding="utf-8")
+    run_batch(cfg)
+    r = read_list(cfg)["架空 太郎2"]
+    assert r["CSV出力"] == "なし" and "別の名前の人" in r["警告"]
+
+
+def test_batch_same_name_different_birthday_warns(cfg):
+    write_db(cfg.root / "data" / "事業者情報.csv", [("5000000001", "架空　太郎1", "カクウ　タロウ", "19600101", "青色")])
+    run_batch(cfg)
+    assert "生年月日が違う" in read_list(cfg)["架空 太郎1"]["警告"]
 
 
 def test_batch_two_files_in_folder(cfg):
@@ -178,7 +260,7 @@ def test_input_resume(cfg):
     r1 = run(cfg, DryRunDriver(), RunOptions(limit=2))
     assert len(r1.unverified) == 2
     r2 = run(cfg, DryRunDriver(), RunOptions())
-    assert r2.skipped_done == 2 and len(r2.unverified) == 1
+    assert r2.skipped_done == 2 and len(r2.unverified) == 2
 
 
 def test_input_blank_keeps_previous(cfg):
