@@ -83,6 +83,11 @@ class DryRunDriver:
         return True
 
 
+def strip_remote(title: str) -> str:
+    """Citrix の画面は名前の後ろに「 - \\リモート」などが付くので外す。"""
+    return re.sub(r"\s+-\s+\\+[^\\]*$", "", title or "")
+
+
 class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
     def __init__(self, window_title_re: str, stop_file: Path, key_pause: float = 0.02,
                  app_title_re: str = "^所得税の達人.*"):
@@ -105,7 +110,7 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         n = self._user32.GetWindowTextLengthW(hwnd)
         buf = self._ctypes.create_unicode_buffer(n + 1)
         self._user32.GetWindowTextW(hwnd, buf, n + 1)
-        return buf.value
+        return strip_remote(buf.value)
 
     def check_abort(self):
         if self.stop_file.exists():
@@ -163,7 +168,7 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         return win.child_window(**spec).window_text()
 
     def _find_window(self):
-        wins = [w for w in self._desktop.windows() if self.app_re.match(w.window_text() or "")]
+        wins = [w for w in self._desktop.windows() if self.app_re.match(strip_remote(w.window_text()))]
         return wins[0] if wins else None
 
     def _bring_front(self, win):

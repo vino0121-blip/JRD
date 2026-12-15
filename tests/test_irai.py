@@ -686,3 +686,11 @@ def test_loan_name_without_room_number(one):
     it = read_irai(p)
     assert not any("物件情報にない" in w for w in it.warnings)
     assert it.kessan_values()["土地等を取得するための負債の利子"] == it0.kessan_values()["土地等を取得するための負債の利子"]
+
+
+def test_strip_citrix_suffix():
+    from jrd.drivers import strip_remote
+    assert strip_remote("開く - \\\\リモート") == "開く"
+    assert strip_remote("開く - \\リモート") == "開く"
+    assert strip_remote("所得税の達人(令和07年分版) for Cube - \\\\Remote") == "所得税の達人(令和07年分版) for Cube"
+    assert strip_remote("帳票の一括印刷") == "帳票の一括印刷"
