@@ -186,6 +186,7 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         win = self._find_window()
         if win is not None:
             self._bring_front(win)
+            self.wait_front()
             return False
         target = launch.get("exe") or find_shortcut(launch.get("shortcut_name", "所得税の達人"))
         if target:
@@ -204,8 +205,25 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
             win = self._find_window()
             if win is not None:
                 self._bring_front(win)
+                self.wait_front()
                 return True
         raise Abort(f"所得税の達人の画面が {int(timeout)} 秒たっても出ません")
+
+    def wait_front(self, timeout: float = 600, settle: float = 2.0):
+        """達人の画面が一番前に来るまで待つ(Citrix の画面はプログラムから前に出せないことがあるため)。"""
+        if self.title_re.match(self._foreground_title()):
+            return
+        print("達人の画面の上の青い帯(タイトルのところ)をクリックして、一番前に出してください。前に来たら始めます。",
+              flush=True)
+        end = time.time() + timeout
+        while time.time() < end:
+            if self.stop_file.exists():
+                raise Abort("STOP ファイルがあるため停止")
+            time.sleep(0.5)
+            if self.title_re.match(self._foreground_title()):
+                time.sleep(settle)
+                return
+        raise Abort("達人の画面が一番前に来ないので止めました")
 
     def click(self, x: int, y: int, size=None):
         """前面の画面(達人の画面)の左上から (x, y) の位置をクリックする。

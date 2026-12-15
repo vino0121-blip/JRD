@@ -79,7 +79,7 @@ def where(seconds: int) -> int:  # pragma: no cover - Windows 上でのみ動作
         rect, pt = ctypes.wintypes.RECT(), ctypes.wintypes.POINT()
         u.GetWindowRect(hwnd, ctypes.byref(rect))
         u.GetCursorPos(ctypes.byref(pt))
-        print(f"画面「{buf.value}」  click: [{pt.x - rect.left}, {pt.y - rect.top}]")
+        print(f"画面「{buf.value}」  click: [{pt.x - rect.left}, {pt.y - rect.top}], size: [{rect.right - rect.left}, {rect.bottom - rect.top}]")
     return 0
 
 
@@ -100,7 +100,7 @@ def run_input(cfg: Config, a) -> int:
             return 2
         app = cfg.kessan["app"]
         driver = WindowsDriver(app["window_title_re"], stop, app_title_re=app.get("app_title_re", "^所得税の達人.*"))
-        print(f"{a.start_delay}秒後に開始します。所得税の達人はこちらで開きます(開いていれば前面に出します)。"
+        print(f"{a.start_delay}秒後に開始します。達人の画面が一番前に来たら入力を始めます。"
               "止めるときはマウスを画面の左上隅へ。")
         time.sleep(a.start_delay)
     opts = RunOptions(only=set(a.only) if a.only else None, kind=a.kind, carry=a.carry, limit=a.limit,
