@@ -20,7 +20,7 @@ from .tatsujin import write_all
 LIST_HEADER = ["フォルダ", "ファイル", "事業者コード", "コードの決め方", "氏名", "青白", "繰越有無", "物件数",
                "賃貸料", "礼金・更新料", "租税公課", "損害保険料", "修繕費", "借入金利子", "管理費", "交通費・雑費",
                "CSV出力", "警告", "お知らせ", "依頼の種類"]
-PLAN_HEADER = ["顧客コード", "氏名", "決算書キー", "繰越有無", "フォルダ", "ファイル"]
+PLAN_HEADER = ["顧客コード", "氏名", "決算書キー", "繰越有無", "フォルダ", "ファイル", "依頼の種類", "提出用フォルダ"]
 
 
 def _code_map(cfg: Config) -> dict[str, str]:
@@ -51,6 +51,11 @@ def run_batch(cfg: Config, only_folders: list[str] | None = None, year: int | No
     def kind_of(folder: str) -> str:
         g = groups.get(folder, "")
         return next((k["kind"] for k in ic.get("kinds", []) or [] if k.get("match") and k["match"] in g), g)
+
+    def submit_dir(folder: str) -> str:
+        """PDFを置く所: 2026/<種類フォルダ>【提出用】/<個人名フォルダ>"""
+        g = groups.get(folder)
+        return str(root / f"{g}{ic.get('submit_suffix', '【提出用】')}" / folder) if g else ""
 
     for folder, files in found.items():
         files, note = pick_by_year(files, year)
@@ -111,7 +116,8 @@ def run_batch(cfg: Config, only_folders: list[str] | None = None, year: int | No
                     k["借入金利子"], k["管理費"], k["交通費・雑費"], wrote, " / ".join(warns),
                     " / ".join(year_notes.get(folder, []) + it.infos + m.infos), kind_of(folder)])
         if code and not warns and it.bukken:
-            plan.append([code, it.name, "blue" if it.is_blue else "shushi", carry, folder, str(path)])
+            plan.append([code, it.name, "blue" if it.is_blue else "shushi", carry, folder, str(path),
+                         kind_of(folder), submit_dir(folder)])
 
     # 翌期繰越する人: 今年の依頼書があって、達人に前の年のデータがある人(個人コード順。達人の一覧と同じ並び)
     kuri = sorted({(r[2], r[4], r[5]) for r in lst if r[2] and r[6] == "あり"})

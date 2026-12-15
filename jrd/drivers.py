@@ -64,6 +64,9 @@ class DryRunDriver:
     def screenshot(self, path: Path):
         self.log.append(f"SCREENSHOT {path.name}")
 
+    def save_pdf(self, path: Path, dialog_title: str = "名前を付けて保存", timeout: float = 60):
+        self.log.append(f"SAVE_PDF {path}")
+
     def ensure_app(self, launch: dict) -> bool:
         """達人を開いて前面に出す(練習運転では記録だけ)。開いたとき True。"""
         self.log.append("LAUNCH 所得税の達人")
@@ -187,6 +190,30 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
                 self._bring_front(win)
                 return True
         raise Abort(f"所得税の達人の画面が {int(timeout)} 秒たっても出ません")
+
+    def save_pdf(self, path: Path, dialog_title: str = "名前を付けて保存", timeout: float = 60):
+        """Microsoft Print to PDF の保存画面(手元のPCに出る)に、保存先を入れて保存し、ファイルができるまで待つ。"""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            path.unlink()                     # 作り直し(上書きの確認画面を出さない)
+        end = time.time() + timeout
+        while dialog_title not in self._foreground_title():
+            if self.stop_file.exists():
+                raise Abort("STOP ファイルがあるため停止")
+            if time.time() > end:
+                raise Abort(f"PDFの保存画面(「{dialog_title}」)が出ません(いまの画面: '{self._foreground_title()}')")
+            time.sleep(0.3)
+        time.sleep(0.5)
+        self._keyboard.send_keys("^a", pause=self.key_pause)      # ファイル名の欄
+        self._keyboard.send_keys(escape_keys(str(path)), with_spaces=True, pause=self.key_pause)
+        self._keyboard.send_keys("{ENTER}", pause=self.key_pause)
+        last = -1
+        while time.time() < end:              # ファイルができて、大きさが止まるまで
+            time.sleep(1)
+            if path.exists() and path.stat().st_size == last and last > 0:
+                return
+            last = path.stat().st_size if path.exists() else -1
+        raise Abort(f"PDFができません: {path}")
 
     def screenshot(self, path: Path):
         try:

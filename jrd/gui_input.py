@@ -77,6 +77,10 @@ def run_steps(driver, steps: list[dict], ctx: dict):
             driver.wait(float(s["wait"]))
         elif "expect_title" in s:
             driver.expect_title(s["expect_title"].format(**ctx))
+        elif "save_pdf" in s:          # PDFの保存画面にファイル名を入れて保存
+            if not ctx.get("pdf_dir"):
+                raise Abort("PDFの置き場所(提出用フォルダ)が決まっていません")
+            driver.save_pdf(Path(ctx["pdf_dir"]) / s["save_pdf"].format(**ctx), s.get("dialog_title", "名前を付けて保存"))
         elif "steps" in s:             # 共通の手順をまとめて呼ぶ
             run_steps(driver, s["steps"], ctx)
         elif "wait_title" in s:
@@ -91,9 +95,9 @@ def run_steps(driver, steps: list[dict], ctx: dict):
 
 
 def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, name: str, carry: bool,
-                 opts: RunOptions, tables=()) -> str:
+                 opts: RunOptions, tables=(), kind: str = "", pdf_dir: str = "") -> str:
     app = cfg.kessan["app"]
-    ctx = {"id": pid, "name": name}
+    ctx = {"id": pid, "name": name.replace("\u3000", "").replace(" ", "")}
     run_steps(driver, form["open_existing"] if carry else form["create_new"], ctx)
     run_steps(driver, form.get("goto_form"), ctx)
     for f, v in vals:
@@ -120,6 +124,9 @@ def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, nam
         status = "done"
     if not opts.skip_save:
         run_steps(driver, form.get("save"), ctx)
+        pr = form.get("print") or {}
+        if kind and kind in (pr.get("for_kinds") or []):
+            run_steps(driver, pr.get("steps"), {**ctx, "pdf_dir": pdf_dir})
     return status if not opts.skip_save else "entered_not_saved"
 
 
@@ -231,7 +238,8 @@ def run(cfg: Config, driver, opts: RunOptions) -> RunResult:
                 res.aborted = f"達人を開けませんでした → {e}"
                 break
         try:
-            status = input_person(cfg, driver, form, vals, row, pid, name, carry, opts, tables)
+            status = input_person(cfg, driver, form, vals, row, pid, name, carry, opts, tables,
+                                  r.get("依頼の種類", ""), r.get("提出用フォルダ", ""))
             prog.record(pid, status, name=name, kind=r["決算書キー"], carry=r["繰越有無"],
                         seconds=round(time.time() - t0, 1))
             (res.done if status == "done" else res.unverified).append(pid)

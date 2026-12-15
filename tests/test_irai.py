@@ -107,6 +107,8 @@ def cfg(tmp_path):
                                                         encoding="utf-8")
     c = Config.load(tmp_path / "config", tmp_path)
     c.settings["irai"]["year"] = 2025          # 架空の依頼書は2025年分
+    c.settings["irai"]["root"] = "data/依頼書"   # テストは架空の依頼書の置き場所
+    c.settings["irai"]["person_depth"] = 1
     return c
 
 
@@ -603,3 +605,21 @@ def test_batch_kind_folders_and_exclude(cfg):
     assert lst["架空 太郎1"]["依頼の種類"] == "申告まで全部" and lst["架空 太郎2"]["依頼の種類"] == "決算書だけ"
     run_batch(cfg, only_folders=["架空 太郎2"])
     assert list(read_list(cfg)) == ["架空 太郎2"]
+
+
+def test_input_prints_pdf_for_kessan_only(cfg):
+    """決算書だけの人: 保存のあと一括印刷でPDFを作り、2026/<種類>【提出用】/<個人名>/ に置く。保存しない運転では作らない。"""
+    d = cfg.root / "data" / "依頼書"
+    only = d / "収支内訳書"
+    only.mkdir()
+    (d / "架空 太郎2").rename(only / "架空 太郎2")          # 白色・新規
+    cfg.settings["irai"]["person_depth"] = 2
+    run_batch(cfg)
+    dr = DryRunDriver()
+    run(cfg, dr, RunOptions(only={"5000000002"}))
+    pdf = [x for x in dr.log if x.startswith("SAVE_PDF")]
+    assert len(pdf) == 1 and pdf[0].endswith("収支内訳書【提出用】/架空 太郎2/架空太郎2_収支内訳書.pdf")
+    assert dr.log.index("WAIT_TITLE 帳票の一括印刷") > dr.log.index("KEYS s")   # 保存のあと
+    dr2 = DryRunDriver()
+    run(cfg, dr2, RunOptions(only={"5000000002"}, skip_save=True, retry={"5000000002"}, progress_file="p2.jsonl"))
+    assert not any(x.startswith("SAVE_PDF") for x in dr2.log)
