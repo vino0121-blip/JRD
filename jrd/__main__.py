@@ -23,7 +23,9 @@ def main(argv=None) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", default="config")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("batch")
+    b = sub.add_parser("batch")
+    b.add_argument("--only-folder", nargs="*", help="このフォルダ(個人名)だけ処理する(試し運転用)")
+    b.add_argument("--year", type=int, help="依頼書の年(例: 2025)。省略時は設定の irai.year")
     sub.add_parser("status")
     g = sub.add_parser("input")
     g.add_argument("--dry-run", action="store_true", help="キーを押さず、押す予定のキーを表示する")
@@ -41,7 +43,7 @@ def main(argv=None) -> int:
     try:
         if a.cmd == "batch":
             from .batch import run_batch
-            print(json.dumps(run_batch(cfg), ensure_ascii=False, indent=2))
+            print(json.dumps(run_batch(cfg, a.only_folder, a.year), ensure_ascii=False, indent=2))
         elif a.cmd == "status":
             print(json.dumps(Progress(cfg.out_dir / "progress.jsonl").summary(), ensure_ascii=False, indent=2))
         elif a.cmd == "input":

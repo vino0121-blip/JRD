@@ -486,10 +486,46 @@ def check_totals(book: Book, it: Irai) -> list[str]:
 
 # ---------------------------------------------------------------- フォルダの探索
 
-def find_irai_files(root: Path) -> dict[str, list[Path]]:
-    """root の下の「個人名フォルダ」ごとに、依頼書らしいExcelを集める(ファイル名は問わない)。"""
+def irai_year(path: Path) -> int | None:
+    """依頼書が何年分か(確認用シートの「●2025依頼シート…」の数字)。読めなければ None。"""
+    try:
+        wb = load_workbook(path, read_only=True)
+        try:
+            for (a,) in wb[CHK].iter_rows(min_col=1, max_col=1, values_only=True):
+                m = re.match(r"●(\d{4})依頼シート", str(a or "").strip())
+                if m:
+                    return int(m.group(1))
+        finally:
+            wb.close()
+    except Exception:
+        pass
+    return None
+
+
+def pick_by_year(files: list[Path], year: int | None) -> tuple[list[Path], str]:
+    """同じフォルダに何年分かの依頼書があるとき、year の年の依頼書だけ残す。(残ったもの, お知らせ)"""
+    if not year or len(files) <= 1:
+        return files, ""
+    years = {f: irai_year(f) for f in files}
+    hit = [f for f in files if years[f] == year]
+    if hit:
+        other = [f"{f.name}({years[f]}年)" for f in files if f not in hit]
+        return hit, ("ほかの年の依頼書は使わない: " + " / ".join(other)) if other else ""
+    return files, ""
+
+
+def find_irai_files(root: Path, only: list[str] | None = None) -> dict[str, list[Path]]:
+    """root の下の「個人名フォルダ」ごとに、依頼書らしいExcelを集める(ファイル名は問わない)。
+    only: このフォルダ名だけ見る(ほかのフォルダのExcelは開かない)。"""
     found: dict[str, list[Path]] = {}
-    for p in sorted(root.rglob("*")):
+    if only:
+        paths = [p for name in only for p in sorted((root / name).rglob("*"))]
+        for name in only:
+            if not (root / name).is_dir():
+                found[name] = []
+    else:
+        paths = sorted(root.rglob("*"))
+    for p in paths:
         if p.suffix.lower() not in (".xlsx", ".xlsm") or p.name.startswith("~$"):
             continue
         rel = p.relative_to(root)

@@ -105,7 +105,9 @@ def cfg(tmp_path):
         ("5000000007", "別人　次郎", "ベツジン　ジロウ", "19700101", "白色")])
     (tmp_path / "data" / "顧客コード対応.csv").write_text("フォルダ名,事業者コード\n架空 太郎2,5000000002\n",
                                                         encoding="utf-8")
-    return Config.load(tmp_path / "config", tmp_path)
+    c = Config.load(tmp_path / "config", tmp_path)
+    c.settings["irai"]["year"] = 2025          # 架空の依頼書は2025年分
+    return c
 
 
 DB_HEADER = ["事業者コード", "事業者名フリガナ", "事業者名", "事業者法人個人区分", "事業者青白区分",
@@ -535,3 +537,41 @@ def test_input_skip_save_only_one_person(cfg):
     run_batch(cfg)
     res = run(cfg, DryRunDriver(), RunOptions(skip_save=True, progress_file="p.jsonl"))
     assert len(res.unverified) == 1
+
+
+def _to_year(p, year):
+    from openpyxl import load_workbook
+    wb = load_workbook(p)
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for c in row:
+                if isinstance(c.value, str) and not c.value.startswith("=") and "2025" in c.value:
+                    c.value = c.value.replace("2025", str(year))
+    wb.save(p)
+
+
+def test_batch_picks_this_years_form(cfg):
+    """同じフォルダに去年と今年の依頼書があれば、今年(irai.year)の分だけ使う。"""
+    d = cfg.root / "data" / "依頼書" / "架空 太郎1"
+    src = next(d.glob("*.xlsx"))
+    new = d / "2026年分" / "依頼書.xlsx"
+    new.parent.mkdir()
+    shutil.copy(src, new)
+    _to_year(new, 2026)
+    run_batch(cfg, year=2026)
+    r = read_list(cfg)["架空 太郎1"]
+    assert r["ファイル"] == "依頼書.xlsx" and r["CSV出力"] == "あり" and "ほかの年の依頼書は使わない" in r["お知らせ"]
+
+
+def test_batch_old_year_only_stops(cfg):
+    """去年の依頼書しかない人は止める(去年の数字を今年に入れないため)。--year 2025 なら読む(試し運転用)。"""
+    run_batch(cfg, year=2026)
+    r = read_list(cfg)["架空 太郎1"]
+    assert "2025年分(対象は2026年分)" in r["警告"] and r["CSV出力"] == "なし"
+    run_batch(cfg, year=2025)
+    assert read_list(cfg)["架空 太郎1"]["CSV出力"] == "あり"
+
+
+def test_batch_only_folder(cfg):
+    s = run_batch(cfg, only_folders=["架空 太郎3"])
+    assert s["フォルダ数"] == 1 and list(read_list(cfg)) == ["架空 太郎3"]

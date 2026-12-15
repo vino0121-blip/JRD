@@ -12,7 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .common import Config, read_csv_auto, write_csv
-from .irai import find_irai_files, read_irai
+from .irai import find_irai_files, irai_year, pick_by_year, read_irai
 from .genka import LIST_HEADER as GENKA_HEADER, plan_assets
 from .jigyosha import Jigyosha
 from .tatsujin import write_all
@@ -30,8 +30,10 @@ def _code_map(cfg: Config) -> dict[str, str]:
     return {r["フォルダ名"]: r["事業者コード"] for r in read_csv_auto(cfg.path(p)) if r.get("事業者コード")}
 
 
-def run_batch(cfg: Config) -> dict:
+def run_batch(cfg: Config, only_folders: list[str] | None = None, year: int | None = None) -> dict:
+    """only_folders: このフォルダ(個人名)だけ処理する(試し運転用)。year: 依頼書の年(省略時は設定の irai.year)。"""
     root = cfg.path(cfg.settings["irai"]["root"])
+    year = year or cfg.settings["irai"].get("year")
     el = cfg.settings["existing_list"]
     db = Jigyosha(cfg.path(el["path"]), el.get("encoding", "auto"), str(el.get("code_prefix", "")))
     cmap = _code_map(cfg)
@@ -40,7 +42,13 @@ def run_batch(cfg: Config) -> dict:
 
     # 1回目: 全員を読んで、達人の事業者と照合する
     people = []      # (folder, path, it, Match) または (folder, path, None, エラー文)
-    for folder, files in find_irai_files(root).items():
+    year_notes: dict[str, list[str]] = {}
+    year_warns: dict[str, str] = {}
+    for folder, files in find_irai_files(root, only_folders).items():
+        files, note = pick_by_year(files, year)
+        notes = year_notes.setdefault(folder, [note] if note else [])
+        if len(files) == 1 and year and (y := irai_year(files[0])) and y != year:
+            year_warns[folder] = f"依頼書が{y}年分(対象は{year}年分)。今年の依頼書がまだない?"
         if len(files) != 1:
             msg = "依頼書が見つからない" if not files else f"依頼書が{len(files)}個ある: " + " / ".join(f.name for f in files)
             people.append((folder, None, None, msg))
@@ -64,7 +72,7 @@ def run_batch(cfg: Config) -> dict:
         if it is None:
             lst.append([folder, path.name if path else "", "", "", "", "", "", "", *[""] * 8, "なし", m, ""])
             continue
-        warns = list(it.warnings) + m.warns
+        warns = list(it.warnings) + m.warns + ([year_warns[folder]] if folder in year_warns else [])
         code = m.code
         if code and code in seen:
             warns.append(f"事業者コード {code} が「{seen[code]}」と重複")
@@ -89,7 +97,7 @@ def run_batch(cfg: Config) -> dict:
         lst.append([folder, path.name, code, m.how, it.name, "青色" if it.is_blue else "白色", carry, len(it.bukken),
                     k["賃貸料"], k["礼金・権利金・更新料"], k["租税公課"], k["損害保険料"], k["修繕費"],
                     k["借入金利子"], k["管理費"], k["交通費・雑費"], wrote, " / ".join(warns),
-                    " / ".join(it.infos + m.infos)])
+                    " / ".join(year_notes.get(folder, []) + it.infos + m.infos)])
         if code and not warns and it.bukken:
             plan.append([code, it.name, "blue" if it.is_blue else "shushi", carry, folder, str(path)])
 
