@@ -33,7 +33,7 @@ def _code_map(cfg: Config) -> dict[str, str]:
 def run_batch(cfg: Config) -> dict:
     root = cfg.path(cfg.settings["irai"]["root"])
     el = cfg.settings["existing_list"]
-    db = Jigyosha(cfg.path(el["path"]), el.get("encoding", "auto"))
+    db = Jigyosha(cfg.path(el["path"]), el.get("encoding", "auto"), str(el.get("code_prefix", "")))
     cmap = _code_map(cfg)
     gcfg = cfg.settings.get("genka", {})
     out_import = cfg.out_dir / "import"

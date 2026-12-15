@@ -11,6 +11,7 @@ irai:
 existing_list:
   path: data/事業者情報.csv
   encoding: auto               # auto = utf-8-sig → cp932 の順に試す
+  code_prefix: "5"             # このツールで使うのは「5」で始まる番号の人だけ(ほかの番号は照合にも番号付けにも使わない)
 
 output:
   dir: out

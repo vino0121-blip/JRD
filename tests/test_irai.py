@@ -517,3 +517,15 @@ def test_batch_carry_list(cfg):
     with open(cfg.out_dir / "翌期繰越リスト.csv", encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
     assert [r["個人コード"] for r in rows] == ["5000000001", "5000000003"]   # 達人にいる人だけ(新規は除く)
+
+
+def test_batch_uses_only_code_prefix_5(cfg):
+    """「5」で始まる番号の人だけを使う。ほかの番号の人は照合にも番号付けにも使わない。"""
+    write_db(cfg.root / "data" / "事業者情報.csv", [
+        ("1100000004", "架空　太郎1", "カクウ　タロウ", "19800505", "青色"),   # 同じ名前でも5番台でない
+        ("5000000001", "架空　太郎3", "カクウ　タロウ", "19900101", "青色"),
+        ("9000000000", "別人　次郎", "ベツジン　ジロウ", "19700101", "白色")])
+    run_batch(cfg)
+    lst = read_list(cfg)
+    assert lst["架空 太郎1"]["コードの決め方"] == "新規(仮コード)"
+    assert lst["架空 太郎1"]["事業者コード"] == "5000000002"            # 9000000000 の続きにはしない

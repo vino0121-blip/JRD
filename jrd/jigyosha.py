@@ -45,10 +45,12 @@ class Match:
 
 
 class Jigyosha:
-    def __init__(self, path: Path, encoding: str = "auto"):
+    def __init__(self, path: Path, encoding: str = "auto", code_prefix: str = ""):
         self.path = path
-        self.rows = read_csv_auto(path, encoding) if path.exists() else []
-        self.header = list(self.rows[0].keys()) if self.rows else []
+        rows = read_csv_auto(path, encoding) if path.exists() else []
+        self.header = list(rows[0].keys()) if rows else []
+        # 使うのは code_prefix で始まるコードの人だけ(個人の確定申告は「5」から始まる番号)
+        self.rows = [r for r in rows if r.get("事業者コード", "").startswith(code_prefix)]
         self.by_code = {r["事業者コード"]: r for r in self.rows}
         self.by_name: dict[str, list[dict]] = {}
         for r in self.rows:
