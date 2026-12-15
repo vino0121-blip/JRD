@@ -141,12 +141,15 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
             self._bring_front(win)
             return False
         target = launch.get("exe") or find_shortcut(launch.get("shortcut_name", "所得税の達人"))
-        if not target:
-            raise Abort("所得税の達人の起動ファイルが見つかりません。config/kessan_fields.yaml の "
-                        "app.launch.exe に場所を書いてください")
-        import os
-        os.startfile(target)
-        end = time.time() + float(launch.get("start_timeout", 120))
+        if target:
+            import os
+            os.startfile(target)
+            timeout = float(launch.get("start_timeout", 120))
+        else:
+            # Citrix(達人Cube)のように手元から起動できないときは、人が開くのを待つ
+            timeout = float(launch.get("wait_for_user", 600))
+            print(launch.get("message", "所得税の達人を開いてください。開いたら自動で始めます。"), flush=True)
+        end = time.time() + timeout
         while time.time() < end:
             if self.stop_file.exists():
                 raise Abort("STOP ファイルがあるため停止")
@@ -155,7 +158,7 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
             if win is not None:
                 self._bring_front(win)
                 return True
-        raise Abort(f"所得税の達人の画面が {launch.get('start_timeout', 120)} 秒たっても出ません")
+        raise Abort(f"所得税の達人の画面が {int(timeout)} 秒たっても出ません")
 
     def screenshot(self, path: Path):
         try:
