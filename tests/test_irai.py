@@ -607,24 +607,28 @@ def test_batch_kind_folders_and_exclude(cfg):
     assert list(read_list(cfg)) == ["架空 太郎2"]
 
 
-def test_input_prints_pdf_for_kessan_only(cfg):
-    """決算書だけの人: 保存のあと一括印刷でPDFを作り、2026/<種類>【提出用】/<個人名>/ に置く。保存しない運転では作らない。"""
+def test_input_prints_pdf_by_kind(cfg):
+    """保存のあとPDFを作る。決算書だけの人は提出用(OCR)、申告まで全部の人は控用。保存しない運転では作らない。"""
     d = cfg.root / "data" / "依頼書"
-    only = d / "収支内訳書"
-    only.mkdir()
-    (d / "架空 太郎2").rename(only / "架空 太郎2")          # 白色・新規
+    (d / "収支内訳書").mkdir(); (d / "確定申告").mkdir()
+    (d / "架空 太郎2").rename(d / "収支内訳書" / "架空 太郎2")   # 白色
+    (d / "架空 太郎1").rename(d / "確定申告" / "架空 太郎1")     # 青色
     cfg.settings["irai"]["person_depth"] = 2
     run_batch(cfg)
     dr = DryRunDriver()
     run(cfg, dr, RunOptions(only={"5000000002"}))
-    pdf = [x for x in dr.log if x.startswith("SAVE_PDF")]
-    assert len(pdf) == 2 and pdf[0].endswith("収支内訳書【提出用】/架空 太郎2/架空太郎2_収支内訳書.pdf")
-    assert "REST_PDF 架空太郎2_控用_一時.pdf -2 -> 架空太郎2_減価償却費の計算(別紙).pdf" in dr.log
+    pdf = [x.split("/")[-2:] for x in dr.log if x.startswith("SAVE_PDF")]
+    assert pdf == [["架空 太郎2", "収支内訳書.pdf"], ["架空 太郎2", "控用_一時.pdf"]]
+    assert any("収支内訳書【提出用】/架空 太郎2/収支内訳書.pdf" in x for x in dr.log)
+    assert "REST_PDF 控用_一時.pdf -2 -> 別紙.pdf" in dr.log
     assert dr.log.index("WAIT_TITLE 帳票の一括印刷") > dr.log.index("KEYS s")   # 保存のあと
+    dr1 = DryRunDriver()
+    run(cfg, dr1, RunOptions(only={"5000000001"}))
+    assert [x.split("/")[-1] for x in dr1.log if x.startswith("SAVE_PDF")] == ["決算書.pdf", "申告書.pdf"]
+    assert any("確定申告【提出用】/架空 太郎1/申告書.pdf" in x for x in dr1.log)
     dr2 = DryRunDriver()
     run(cfg, dr2, RunOptions(only={"5000000002"}, skip_save=True, retry={"5000000002"}, progress_file="p2.jsonl"))
     assert not any(x.startswith("SAVE_PDF") for x in dr2.log)
-
 
 
 def test_pdf_split_and_rest(tmp_path):
@@ -643,6 +647,9 @@ def test_pdf_split_and_rest(tmp_path):
     names = [tmp_path / f"{i}.pdf" for i in range(1, 5)]
     split_pages(src, names)
     assert all(len(PdfReader(str(n)).pages) == 1 for n in names)
+    make(src, 2)                                   # 切り離さずに印刷した(A3で2ページ)→ 止める
+    with pytest.raises(ValueError, match="切り離して"):
+        split_pages(src, names)
     kou = tmp_path / "控用.pdf"
     make(kou, 6)
     assert rest_pages(kou, 4, tmp_path / "別紙.pdf") and len(PdfReader(str(tmp_path / "別紙.pdf")).pages) == 2

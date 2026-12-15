@@ -8,8 +8,9 @@ def split_pages(src: Path, names: list[Path]) -> list[Path]:
     """1ページずつ別のファイルにする(names の数だけ。ページが足りなければ止める)。"""
     from pypdf import PdfReader, PdfWriter
     pages = PdfReader(str(src)).pages
-    if len(pages) < len(names):
-        raise ValueError(f"{src.name}: {len(pages)}ページしかない({len(names)}ページのはず)")
+    if len(pages) != len(names):
+        raise ValueError(f"{src.name}: {len(pages)}ページある({len(names)}ページのはず)。"
+                         "印刷画面の「1,2ページ(3,4ページ)を切り離して印刷」になっているか確認")
     for page, dst in zip(pages, names):
         w = PdfWriter()
         w.add_page(page)

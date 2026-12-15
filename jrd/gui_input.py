@@ -81,8 +81,8 @@ def run_steps(driver, steps: list[dict], ctx: dict):
             if not ctx.get("pdf_dir"):
                 raise Abort("PDFの置き場所(提出用フォルダ)が決まっていません")
             driver.save_pdf(Path(ctx["pdf_dir"]) / s["save_pdf"].format(**ctx), s.get("dialog_title", "名前を付けて保存"))
-        elif "click" in s:             # 前面の画面の左上からの位置をクリック
-            driver.click(*s["click"])
+        elif "click" in s:             # 前面の画面の左上からの位置をクリック(画面の大きさが違えば止める)
+            driver.click(*s["click"], size=s.get("size"))
         elif "split_pdf" in s:         # PDFを1ページずつのファイルに分ける
             d = Path(ctx["pdf_dir"])
             driver.split_pdf(d / s["split_pdf"].format(**ctx), [d / n.format(**ctx) for n in s["pages"]],
@@ -134,9 +134,9 @@ def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, nam
         status = "done"
     if not opts.skip_save:
         run_steps(driver, form.get("save"), ctx)
-        pr = form.get("print") or {}
-        if kind and kind in (pr.get("for_kinds") or []):
-            run_steps(driver, pr.get("steps"), {**ctx, "pdf_dir": pdf_dir})
+        steps = (form.get("print") or {}).get(kind)   # 依頼の種類ごとの印刷手順(なければ印刷しない)
+        if steps:
+            run_steps(driver, steps, {**ctx, "pdf_dir": pdf_dir})
     return status if not opts.skip_save else "entered_not_saved"
 
 

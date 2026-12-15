@@ -67,7 +67,7 @@ class DryRunDriver:
     def save_pdf(self, path: Path, dialog_title: str = "名前を付けて保存", timeout: float = 60):
         self.log.append(f"SAVE_PDF {path}")
 
-    def click(self, x: int, y: int):
+    def click(self, x: int, y: int, size=None):
         self.check_abort()
         self.log.append(f"CLICK {x},{y}")
 
@@ -202,18 +202,28 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
                 return True
         raise Abort(f"所得税の達人の画面が {int(timeout)} 秒たっても出ません")
 
-    def click(self, x: int, y: int):
-        """前面の画面(達人の画面)の左上から (x, y) の位置をクリックする。"""
+    def click(self, x: int, y: int, size=None):
+        """前面の画面(達人の画面)の左上から (x, y) の位置をクリックする。
+        画面の左上からの位置なので、画面を動かしてもずれない。size([幅, 高さ])と大きさが違えば
+        (最大化した・拡大率が違うなど)ずれるので、クリックせずに止める。"""
         self.check_abort()
         from pywinauto import mouse
         rect = self._ctypes.wintypes.RECT()
         self._user32.GetWindowRect(self._user32.GetForegroundWindow(), self._ctypes.byref(rect))
+        if size:
+            w, h = rect.right - rect.left, rect.bottom - rect.top
+            if abs(w - size[0]) > 12 or abs(h - size[1]) > 12:
+                raise Abort(f"画面の大きさが想定({size[0]}×{size[1]})と違う({w}×{h})ので、クリックせずに止めました。"
+                            "最大化していれば元に戻してください")
         mouse.click(coords=(rect.left + int(x), rect.top + int(y)))
         time.sleep(0.5)
 
     def split_pdf(self, src: Path, names: list[Path], delete_src: bool = False):
         from .pdftools import split_pages
-        split_pages(src, names)
+        try:
+            split_pages(src, names)
+        except ValueError as e:
+            raise Abort(str(e))
         if delete_src:
             src.unlink()
 
