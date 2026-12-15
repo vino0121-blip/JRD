@@ -48,6 +48,13 @@ class DryRunDriver:
     def expect_title(self, part: str):
         self.log.append(f"EXPECT_TITLE {part}")
 
+    def wait_title(self, part: str, timeout: float = 10):
+        self.log.append(f"WAIT_TITLE {part}")
+
+    def title_is(self, title: str) -> bool:
+        self.log.append(f"IF_TITLE {title}")
+        return False
+
     def read_control(self, spec: dict | None, pid: str = "") -> str | None:
         if self.total_reader:
             v = self.total_reader(pid)
@@ -64,7 +71,8 @@ class DryRunDriver:
 
 
 class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
-    def __init__(self, window_title_re: str, stop_file: Path, key_pause: float = 0.02):
+    def __init__(self, window_title_re: str, stop_file: Path, key_pause: float = 0.02,
+                 app_title_re: str = "^所得税の達人.*"):
         import ctypes
         import ctypes.wintypes
 
@@ -73,6 +81,7 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         self._user32 = ctypes.windll.user32
         self._ctypes = ctypes
         self.title_re = re.compile(window_title_re)
+        self.app_re = re.compile(app_title_re)
         self.stop_file = stop_file
         self.key_pause = key_pause
         self._desktop = Desktop(backend="uia")
@@ -114,14 +123,31 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         if part not in title:
             raise Abort(f"想定した画面ではない: '{title}'('{part}' を含むはず)")
 
+    def wait_title(self, part: str, timeout: float = 10):
+        """前面の画面の名前が part になるまで待つ(Citrixは表示が遅れることがあるため)。"""
+        end = time.time() + timeout
+        while time.time() < end:
+            if part in self._foreground_title():
+                time.sleep(0.3)
+                return
+            time.sleep(0.2)
+            if self.stop_file.exists():
+                raise Abort("STOP ファイルがあるため停止")
+        raise Abort(f"「{part}」の画面が出ません(いまの画面: '{self._foreground_title()}')")
+
+    def title_is(self, title: str) -> bool:
+        """前面の画面の名前がちょうど title か(本体の「… for Cube」と確認メッセージを見分けるため完全一致)。"""
+        time.sleep(0.5)
+        return self._foreground_title().strip() == title
+
     def read_control(self, spec: dict | None, pid: str = "") -> str | None:
         if not spec:
             return None
-        win = self._desktop.window(title_re=self.title_re.pattern)
+        win = self._desktop.window(title_re=self.app_re.pattern)
         return win.child_window(**spec).window_text()
 
     def _find_window(self):
-        wins = [w for w in self._desktop.windows() if self.title_re.match(w.window_text() or "")]
+        wins = [w for w in self._desktop.windows() if self.app_re.match(w.window_text() or "")]
         return wins[0] if wins else None
 
     def _bring_front(self, win):

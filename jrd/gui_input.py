@@ -77,6 +77,11 @@ def run_steps(driver, steps: list[dict], ctx: dict):
             driver.wait(float(s["wait"]))
         elif "expect_title" in s:
             driver.expect_title(s["expect_title"].format(**ctx))
+        elif "wait_title" in s:
+            driver.wait_title(s["wait_title"], float(s.get("timeout", 10)))
+        elif "if_title" in s:          # その画面が出ているときだけ押す(確認のメッセージなど)
+            if driver.title_is(s["if_title"]):
+                driver.keys(s["then_keys"])
         else:
             raise ValueError(f"不明な操作: {s}")
 

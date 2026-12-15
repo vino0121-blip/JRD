@@ -466,3 +466,13 @@ def test_input_launch_failure_stops(cfg):
     d = NoApp()
     res = run(cfg, d, RunOptions())
     assert "達人を開けませんでした" in res.aborted and not any(x.startswith("TYPE") for x in d.log)
+
+
+def test_input_open_existing_waits_for_screens(cfg):
+    """繰越の人: 開く → 業務メニュー → 決算書・内訳書の一覧 の順に、画面の名前を確かめながら進む。"""
+    run_batch(cfg)
+    d = DryRunDriver()
+    run(cfg, d, RunOptions(only={"5000000001"}))
+    i = [d.log.index(f"WAIT_TITLE {t}") for t in ("開く", "業務メニュー", "決算書・内訳書の一覧")]
+    assert i == sorted(i)
+    assert "IF_TITLE 所得税の達人(令和07年分版)" in d.log
