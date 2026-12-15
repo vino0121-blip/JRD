@@ -618,8 +618,33 @@ def test_input_prints_pdf_for_kessan_only(cfg):
     dr = DryRunDriver()
     run(cfg, dr, RunOptions(only={"5000000002"}))
     pdf = [x for x in dr.log if x.startswith("SAVE_PDF")]
-    assert len(pdf) == 1 and pdf[0].endswith("収支内訳書【提出用】/架空 太郎2/架空太郎2_収支内訳書.pdf")
+    assert len(pdf) == 2 and pdf[0].endswith("収支内訳書【提出用】/架空 太郎2/架空太郎2_収支内訳書.pdf")
+    assert "REST_PDF 架空太郎2_控用_一時.pdf -2 -> 架空太郎2_減価償却費の計算(別紙).pdf" in dr.log
     assert dr.log.index("WAIT_TITLE 帳票の一括印刷") > dr.log.index("KEYS s")   # 保存のあと
     dr2 = DryRunDriver()
     run(cfg, dr2, RunOptions(only={"5000000002"}, skip_save=True, retry={"5000000002"}, progress_file="p2.jsonl"))
     assert not any(x.startswith("SAVE_PDF") for x in dr2.log)
+
+
+
+def test_pdf_split_and_rest(tmp_path):
+    """合算PDFを1ページずつに分ける。控用PDFの先頭を除いた残りがあれば別紙として残す。"""
+    from pypdf import PdfReader, PdfWriter
+    from jrd.pdftools import rest_pages, split_pages
+
+    def make(path, n):
+        w = PdfWriter()
+        for _ in range(n):
+            w.add_blank_page(width=595, height=842)
+        with open(path, "wb") as f:
+            w.write(f)
+    src = tmp_path / "合算.pdf"
+    make(src, 4)
+    names = [tmp_path / f"{i}.pdf" for i in range(1, 5)]
+    split_pages(src, names)
+    assert all(len(PdfReader(str(n)).pages) == 1 for n in names)
+    kou = tmp_path / "控用.pdf"
+    make(kou, 6)
+    assert rest_pages(kou, 4, tmp_path / "別紙.pdf") and len(PdfReader(str(tmp_path / "別紙.pdf")).pages) == 2
+    make(kou, 4)
+    assert not rest_pages(kou, 4, tmp_path / "別紙2.pdf") and not (tmp_path / "別紙2.pdf").exists()

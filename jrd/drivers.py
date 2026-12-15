@@ -67,6 +67,16 @@ class DryRunDriver:
     def save_pdf(self, path: Path, dialog_title: str = "名前を付けて保存", timeout: float = 60):
         self.log.append(f"SAVE_PDF {path}")
 
+    def click(self, x: int, y: int):
+        self.check_abort()
+        self.log.append(f"CLICK {x},{y}")
+
+    def split_pdf(self, src: Path, names: list[Path], delete_src: bool = False):
+        self.log.append(f"SPLIT_PDF {src.name} -> {', '.join(n.name for n in names)}")
+
+    def rest_pdf(self, src: Path, skip: int, dst: Path, delete_src: bool = False):
+        self.log.append(f"REST_PDF {src.name} -{skip} -> {dst.name}")
+
     def ensure_app(self, launch: dict) -> bool:
         """達人を開いて前面に出す(練習運転では記録だけ)。開いたとき True。"""
         self.log.append("LAUNCH 所得税の達人")
@@ -78,6 +88,7 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
                  app_title_re: str = "^所得税の達人.*"):
         import ctypes
         import ctypes.wintypes
+        dpi_aware()
 
         from pywinauto import Desktop, keyboard
         self._keyboard = keyboard
@@ -191,6 +202,29 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
                 return True
         raise Abort(f"所得税の達人の画面が {int(timeout)} 秒たっても出ません")
 
+    def click(self, x: int, y: int):
+        """前面の画面(達人の画面)の左上から (x, y) の位置をクリックする。"""
+        self.check_abort()
+        from pywinauto import mouse
+        rect = self._ctypes.wintypes.RECT()
+        self._user32.GetWindowRect(self._user32.GetForegroundWindow(), self._ctypes.byref(rect))
+        mouse.click(coords=(rect.left + int(x), rect.top + int(y)))
+        time.sleep(0.5)
+
+    def split_pdf(self, src: Path, names: list[Path], delete_src: bool = False):
+        from .pdftools import split_pages
+        split_pages(src, names)
+        if delete_src:
+            src.unlink()
+
+    def rest_pdf(self, src: Path, skip: int, dst: Path, delete_src: bool = False):
+        from .pdftools import rest_pages
+        if dst.exists():
+            dst.unlink()
+        rest_pages(src, skip, dst)
+        if delete_src:
+            src.unlink()
+
     def save_pdf(self, path: Path, dialog_title: str = "名前を付けて保存", timeout: float = 60):
         """Microsoft Print to PDF の保存画面(手元のPCに出る)に、保存先を入れて保存し、ファイルができるまで待つ。"""
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -239,3 +273,15 @@ def find_shortcut(name: str) -> str | None:  # pragma: no cover - Windows 上で
             hits += [p for p in root.rglob("*.lnk") if name in p.stem]
     hits.sort(key=lambda p: (len(p.stem), str(p)))   # 「所得税の達人」そのものを優先
     return str(hits[0]) if hits else None
+
+
+def dpi_aware():  # pragma: no cover - Windows 上でのみ意味がある
+    """画面の拡大率(125%など)があっても、位置の測り方とクリックの位置をそろえる。"""
+    import ctypes
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass

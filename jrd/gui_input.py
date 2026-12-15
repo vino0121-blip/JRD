@@ -81,6 +81,16 @@ def run_steps(driver, steps: list[dict], ctx: dict):
             if not ctx.get("pdf_dir"):
                 raise Abort("PDFの置き場所(提出用フォルダ)が決まっていません")
             driver.save_pdf(Path(ctx["pdf_dir"]) / s["save_pdf"].format(**ctx), s.get("dialog_title", "名前を付けて保存"))
+        elif "click" in s:             # 前面の画面の左上からの位置をクリック
+            driver.click(*s["click"])
+        elif "split_pdf" in s:         # PDFを1ページずつのファイルに分ける
+            d = Path(ctx["pdf_dir"])
+            driver.split_pdf(d / s["split_pdf"].format(**ctx), [d / n.format(**ctx) for n in s["pages"]],
+                             bool(s.get("delete_src")))
+        elif "rest_pdf" in s:          # 先頭のページを除いた残り(別紙)があれば保存
+            d = Path(ctx["pdf_dir"])
+            driver.rest_pdf(d / s["rest_pdf"].format(**ctx), int(s["skip"]), d / s["to"].format(**ctx),
+                            bool(s.get("delete_src")))
         elif "steps" in s:             # 共通の手順をまとめて呼ぶ
             run_steps(driver, s["steps"], ctx)
         elif "wait_title" in s:

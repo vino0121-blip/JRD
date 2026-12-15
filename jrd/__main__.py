@@ -27,6 +27,8 @@ def main(argv=None) -> int:
     b.add_argument("--only-folder", nargs="*", help="このフォルダ(個人名)だけ処理する(試し運転用)")
     b.add_argument("--year", type=int, help="依頼書の年(例: 2025)。省略時は設定の irai.year")
     sub.add_parser("status")
+    w = sub.add_parser("where", help="マウスの位置を、前面の画面の左上からの位置で表示する(クリック位置の確認用)")
+    w.add_argument("--seconds", type=int, default=30)
     g = sub.add_parser("input")
     g.add_argument("--dry-run", action="store_true", help="キーを押さず、押す予定のキーを表示する")
     g.add_argument("--only", nargs="*", help="この顧客コードだけ")
@@ -46,11 +48,38 @@ def main(argv=None) -> int:
             print(json.dumps(run_batch(cfg, a.only_folder, a.year), ensure_ascii=False, indent=2))
         elif a.cmd == "status":
             print(json.dumps(Progress(cfg.out_dir / "progress.jsonl").summary(), ensure_ascii=False, indent=2))
+        elif a.cmd == "where":
+            return where(a.seconds)
         elif a.cmd == "input":
             return run_input(cfg, a)
     except DataError as e:
         print(f"エラー: {e}", file=sys.stderr)
         return 2
+    return 0
+
+
+def where(seconds: int) -> int:  # pragma: no cover - Windows 上でのみ動作
+    """クリックしたい所にマウスを置くと、設定ファイルに書く位置({click: [x, y]})がわかる。"""
+    if sys.platform != "win32":
+        print("Windows でのみ使えます", file=sys.stderr)
+        return 2
+    import ctypes
+    import ctypes.wintypes
+    import time
+
+    from .drivers import dpi_aware
+    dpi_aware()
+    u = ctypes.windll.user32
+    print(f"{seconds}秒間、1秒ごとに表示します。達人の画面を前に出して、クリックしたい所にマウスを置いてください。")
+    for _ in range(seconds):
+        time.sleep(1)
+        hwnd = u.GetForegroundWindow()
+        buf = ctypes.create_unicode_buffer(256)
+        u.GetWindowTextW(hwnd, buf, 256)
+        rect, pt = ctypes.wintypes.RECT(), ctypes.wintypes.POINT()
+        u.GetWindowRect(hwnd, ctypes.byref(rect))
+        u.GetCursorPos(ctypes.byref(pt))
+        print(f"画面「{buf.value}」  click: [{pt.x - rect.left}, {pt.y - rect.top}]")
     return 0
 
 
