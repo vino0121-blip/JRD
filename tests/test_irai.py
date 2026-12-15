@@ -479,6 +479,21 @@ def test_input_open_existing_waits_for_screens(cfg):
     assert "IF_TITLE 所得税の達人(令和07年分版)" in d.log
 
 
+def test_input_stops_if_old_year_opened(cfg):
+    """「データを開きます。よろしいですか？」が出たら(去年のデータの可能性)、キャンセルして止める。"""
+    run_batch(cfg)
+
+    class OldData(DryRunDriver):
+        def title_is(self, title):
+            self.log.append(f"IF_TITLE {title}")
+            return True
+    d = OldData()
+    res = run(cfg, d, RunOptions(only={"5000000001"}))
+    assert res.aborted and "翌期繰越" in res.aborted
+    assert d.log[d.log.index("IF_TITLE 所得税の達人(令和07年分版)") + 1] == "KEYS {ESC}"
+    assert not any(x.startswith("TYPE") and x != "TYPE 5000000001" for x in d.log)   # 金額は打っていない
+
+
 def test_reads_next_years_form(tmp_path):
     """令和8年分の依頼書(見出しの「2025」が「2026」になったもの)も同じように読める。"""
     from openpyxl import load_workbook

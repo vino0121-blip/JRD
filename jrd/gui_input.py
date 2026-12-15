@@ -82,6 +82,8 @@ def run_steps(driver, steps: list[dict], ctx: dict):
         elif "if_title" in s:          # その画面が出ているときだけ押す(確認のメッセージなど)
             if driver.title_is(s["if_title"]):
                 driver.keys(s["then_keys"])
+                if s.get("abort"):         # 押したあと止める(出てはいけない画面のとき)
+                    raise Abort(s["abort"].format(**ctx))
         else:
             raise ValueError(f"不明な操作: {s}")
 
