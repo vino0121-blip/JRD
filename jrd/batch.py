@@ -4,6 +4,7 @@ out/依頼書一覧.csv   1人1行。物件数・金額・警告。まずこれ�
 out/plan.csv         画面入力(決算書)の対象と、繰り越し/新規の判定
 out/import/<コード>_<フォルダ名>/*.CSV   達人に取り込むCSV(警告のない人だけ)
 out/only_in_tatsujin.csv  達人にいるが今年の依頼書がない人
+out/翌期繰越リスト.csv     達人で「翌期繰越」をする人(個人コード順)
 out/事業者情報_新規追加.csv  達人にいない新規の人(事業者情報と同じ形。仮コード付き)
 """
 from __future__ import annotations
@@ -92,6 +93,9 @@ def run_batch(cfg: Config) -> dict:
         if code and not warns and it.bukken:
             plan.append([code, it.name, "blue" if it.is_blue else "shushi", carry, folder, str(path)])
 
+    # 翌期繰越する人: 今年の依頼書があって、達人に前の年のデータがある人(個人コード順。達人の一覧と同じ並び)
+    kuri = sorted({(r[2], r[4], r[5]) for r in lst if r[2] and r[6] == "あり"})
+    write_csv(cfg, "翌期繰越リスト.csv", ["個人コード", "氏名", "青白"], [list(k) for k in kuri])
     only = [[c, r.get("事業者名", "")] for c, r in db.by_code.items() if c not in seen]
     write_csv(cfg, "依頼書一覧.csv", LIST_HEADER, lst)
     write_csv(cfg, "plan.csv", PLAN_HEADER, plan)
@@ -101,5 +105,5 @@ def run_batch(cfg: Config) -> dict:
         db.write_new(cfg.out_dir / "事業者情報_新規追加.csv", new_rows)
     return {"フォルダ数": len(lst), "CSV出力": sum(1 for r in lst if r[16] == "あり"),
             "要確認": sum(1 for r in lst if r[17]), "画面入力の対象": len(plan),
-            "達人にいて今年依頼のない人": len(only), "新規の人": len(new_rows),
+            "達人にいて今年依頼のない人": len(only), "翌期繰越する人": len(kuri), "新規の人": len(new_rows),
             "新規物件の資産": len(genka_list)}

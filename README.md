@@ -86,6 +86,9 @@ python -m jrd input --dry-run --kind blue --carry あり --limit 1
 - 達人の版が変わったら `config/kessan_fields.yaml` の `version_title` を直す。
 - 新しい物件の対象年は `config/settings.yaml` の `genka.target_year`(2026)。
 
+画面入力の前に、達人で前の年のデータを令和8年分へ繰り越しておく(人の手で一括):
+ファイル → 翌期繰越 → `out/翌期繰越リスト.csv` の人を選ぶ → 選択(Enter)→ OK。
+
 ## まだ決まっていないこと
 
 1. 新しい物件の減価償却の画面入力も自動にするか(件数しだい)

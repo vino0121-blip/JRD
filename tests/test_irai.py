@@ -250,8 +250,8 @@ def test_input_blue_and_white(cfg):
     d1, d2 = DryRunDriver(), DryRunDriver()
     run(cfg, d1, RunOptions(only={"5000000001"}))   # 青色・繰越あり
     run(cfg, d2, RunOptions(only={"5000000002"}))   # 白色・新規
-    assert "KEYS ^o" in d1.log and "TYPE 雑費" in d1.log
-    assert "KEYS ^n" in d2.log and "TYPE 雑費" not in d2.log   # 白色はホ雑費の科目名を打たない
+    assert "KEYS o" in d1.log and "TYPE 雑費" in d1.log
+    assert "KEYS n" in d2.log and "TYPE 雑費" not in d2.log   # 白色はホ雑費の科目名を打たない
     assert "TYPE 60000" in d1.log                               # 租税公課
 
 
@@ -495,3 +495,10 @@ def test_reads_next_years_form(tmp_path):
     after = read_irai(p)
     assert after.warnings == [] and after.kessan_values() == before.kessan_values()
     assert after.kessan_tables() == before.kessan_tables() and after.basic["生年月日（和暦）"]
+
+
+def test_batch_carry_list(cfg):
+    run_batch(cfg)
+    with open(cfg.out_dir / "翌期繰越リスト.csv", encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+    assert [r["個人コード"] for r in rows] == ["5000000001", "5000000003"]   # 達人にいる人だけ(新規は除く)
