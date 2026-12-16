@@ -117,10 +117,11 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         return strip_remote(self._raw_title())
 
     def _front_ok(self) -> bool:
-        """前面が達人の画面か。名前が一覧にあるか、Citrix の画面(名前の後ろに「 - \\リモート」)なら達人とみなす
+        """前面が達人の画面か。名前に「所得税の達人」が入っているか、名前が一覧にあるか、Citrix の画面(名前の後ろに「 - \\リモート」)なら達人とみなす
         (Citrix で動いているのは達人だけ。手元の Excel やブラウザには付かない)。"""
         raw = self._raw_title()
-        return bool(self.title_re.match(strip_remote(raw))) or strip_remote(raw) != raw
+        return ("所得税の達人" in raw or bool(self.title_re.match(strip_remote(raw)))
+                or strip_remote(raw) != raw)
 
     def check_abort(self):
         if self.stop_file.exists():
