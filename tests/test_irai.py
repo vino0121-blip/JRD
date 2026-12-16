@@ -725,3 +725,18 @@ def test_land_ratio_written_as_percent(one):
     it = read_irai(p)
     assert it.kessan_values()["土地等を取得するための負債の利子"] == round(exp["interest"] * 0.5)
     assert any("建物比率も空欄" in x for x in it.infos)
+
+
+def test_land_interest_only_when_loss(cfg):
+    """土地等の負債の利子は、所得金額(収入 − 経費 − 画面から読んだ減価償却費)がマイナスのときだけ入れる。"""
+    run_batch(cfg)
+    land = next(x for x in read_irai(next((cfg.root / "data" / "依頼書" / "架空 太郎1").glob("*.xlsx")))
+                .kessan_values().items() if x[0] == "土地等を取得するための負債の利子")[1]
+    assert land
+    d = DryRunDriver(copied=["99,999,999"])        # 減価償却費が大きい → 赤字 → 入れる
+    run(cfg, d, RunOptions(only={"5000000001"}))
+    assert "COPY" in d.log and f"TYPE {land}" in d.log
+    d = DryRunDriver(copied=["0"])                 # 減価償却費0 → 黒字 → 入れない(Insert で消す)
+    run(cfg, d, RunOptions(only={"5000000001"}, retry={"5000000001"}))
+    assert f"TYPE {land}" not in d.log
+    assert not any(x.startswith("STOP") and "所得金額" in x for x in d.log)

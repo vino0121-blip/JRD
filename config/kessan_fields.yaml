@@ -107,7 +107,8 @@ blue:                     # 青色申告決算書(不動産所得用)
     - {name: ⑤租税公課,     from: 租税公課,     tabs_before: 0}
     - {name: ⑥損害保険料,   from: 損害保険料,   tabs_before: 1}
     - {name: ⑦修繕費,       from: 修繕費,       tabs_before: 1}
-    - {name: ⑫科目名,       text: 管理費,       tabs_before: 5, only_if: 管理費}   # ⑧⑨⑩⑪を通る
+    - {name: ⑧減価償却費,   read: 減価償却費,   tabs_before: 1}   # 入力せず Ctrl+C で読む(所得金額の計算用)
+    - {name: ⑫科目名,       text: 管理費,       tabs_before: 4, only_if: 管理費}   # ⑨⑩⑪を通る
     - {name: ⑫管理費,       from: 管理費,       tabs_before: 1}
     - {name: ⑬科目名,       text: 旅費交通費,   tabs_before: 1, only_if: 旅費交通費}   # 依頼書の【交通費】
     - {name: ⑬旅費交通費,   from: 旅費交通費,   tabs_before: 1}
@@ -118,7 +119,13 @@ blue:                     # 青色申告決算書(不動産所得用)
     - {name: ⑯科目名,       text: 雑費,         tabs_before: 1, only_if: 交通費・雑費}   # 交通費以外の雑費(分け方は確認中)
     - {name: ⑯雑費,         from: 交通費・雑費, tabs_before: 1}
     - {name: その他の経費,   from: その他の経費, tabs_before: 1}   # ⑰。借入金の保険料
-    - {name: 土地等を取得するための負債の利子, from: 土地等を取得するための負債の利子, tabs_before: 6}   # ⑰→⑲→⑳→㉑→㉒左→㉒金額→土地等(⑱・㉓は止まらない)
+    - {name: 土地等を取得するための負債の利子, from: 土地等を取得するための負債の利子, tabs_before: 6, when_loss: true}   # ⑰→⑲→⑳→㉑→㉒左→㉒金額→土地等(⑱・㉓は止まらない)
+  # 土地等を取得するための負債の利子は、所得金額がマイナスのときだけ入れる。
+  # 所得金額 = 収入 − 経費(依頼書から) − 減価償却費(画面から読む)。収入のインポートと新しい資産の登録は先にしておく
+  loss_check: &loss_check
+    income: [賃貸料, 礼金・権利金・更新料]
+    expenses: [租税公課, 損害保険料, 修繕費, 借入金利子, 管理費, 旅費交通費, 消耗品費, 支払手数料, 交通費・雑費, その他の経費]
+    read: [減価償却費]
   # 内訳の表(1行ずつ入力)。⑨借入金利子は内訳の表から自動で入る【要確認: 青色の内訳の行数】
   tables:
     - name: 借入金利子の内訳
@@ -220,17 +227,19 @@ shushi:                   # 収支内訳書(不動産所得用)
     - {wait_title: 帳票切替}
     - {keys: "{UP}"}
     - {keys: "{ENTER}"}
-  goto_form:              # 収支内訳書の1ページ目が開いたら、一番上の欄から Enter 19回でイ租税公課の金額の欄へ
+  goto_form:              # 収支内訳書の1ページ目が開いたら、一番上の欄から Enter 15回で⑦減価償却費へ(そこから4回でイ租税公課)
     - {wait: 2.0}
-    - {keys: "{ENTER}", repeat: 19}
+    - {keys: "{ENTER}", repeat: 15}
   # 自動: ①〜⑤(収入の内訳CSVから) ⑥給料賃金 ⑦減価償却費(減価償却の達人から) ⑨地代家賃 ⑩借入金利子・ハ修繕費(2ページ目の内訳から) 小計・合計
   fields:
-    - {name: イ租税公課,   from: 租税公課,     tabs_before: 0}
+    - {name: ⑦減価償却費,  read: 減価償却費,   tabs_before: 0}   # 【要確認】Enter15回目が⑦か。入力せず Ctrl+C で読む
+    - {name: イ租税公課,   from: 租税公課,     tabs_before: 4}   # ⑧⑨⑩を通る
     - {name: ロ損害保険料, from: 損害保険料,   tabs_before: 1}
     - {name: ニ科目名,     text: 管理費,       tabs_before: 2, only_if: 管理費}   # ハ修繕費(緑)を通る
     - {name: ニ管理費,     from: 管理費,       tabs_before: 1}
     - {name: ホ雑費,       from: 交通費・雑費, tabs_before: 1}
-    - {name: 土地等を取得するための負債の利子, from: 土地等を取得するための負債の利子, tabs_before: 2}   # ⑭を通る(小計・⑫⑬⑮は黄色で止まらない)
+    - {name: 土地等を取得するための負債の利子, from: 土地等を取得するための負債の利子, tabs_before: 2, when_loss: true}   # ⑭を通る(小計・⑫⑬⑮は黄色で止まらない)
+  loss_check: *loss_check
   # 2ページ目の内訳の表。⑩借入金利子・ハ修繕費はここから自動で入る
   tables:
     - name: 借入金利子の内訳

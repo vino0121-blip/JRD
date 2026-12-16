@@ -25,10 +25,15 @@ def escape_keys(text: str) -> str:
 
 
 class DryRunDriver:
-    def __init__(self, stop_file: Path | None = None, total_reader=None):
+    def __init__(self, stop_file: Path | None = None, total_reader=None, copied: list | None = None):
         self.log: list[str] = []
         self.stop_file = stop_file
         self.total_reader = total_reader  # テスト用: (person_id) -> int|None
+        self.copied = list(copied or [])  # テスト用: Ctrl+C で読める値(順に返す)。なければ None(読めない)
+
+    def copy_value(self):
+        self.log.append("COPY")
+        return self.copied.pop(0) if self.copied else None
 
     def check_abort(self):
         if self.stop_file and self.stop_file.exists():
@@ -243,6 +248,33 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
 
     def note(self, msg: str):
         self._log(msg)
+
+    def copy_value(self) -> str | None:
+        """いまの欄の値を Ctrl+C で写し、手元のクリップボードから読む(Citrix がクリップボードを渡してくれる)。
+        読めなければ None。"""
+        self.check_abort()
+        import win32clipboard
+        mark = "<jrd-copy-mark>"
+        self._set_clipboard(mark)
+        time.sleep(0.2)
+        self._log("キー ^c(値を読む)")
+        self._keyboard.send_keys("^c", pause=self.key_pause)
+        end = time.time() + 3
+        while time.time() < end:
+            time.sleep(0.2)
+            try:
+                win32clipboard.OpenClipboard()
+                try:
+                    text = win32clipboard.GetClipboardData(win32clipboard.CF_UNICODETEXT)
+                except Exception:
+                    text = None
+                finally:
+                    win32clipboard.CloseClipboard()
+            except Exception:
+                continue
+            if text is not None and text != mark:
+                return text.strip()
+        return None
 
     def stop(self, msg: str):
         self._log("止めた(設定の stop)")

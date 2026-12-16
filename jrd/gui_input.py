@@ -39,6 +39,37 @@ class RunResult:
     aborted: str | None = None
 
 
+READ = "<画面の値を読む>"
+
+
+def income_before_land(form: dict, row: dict, reads: dict) -> int | None:
+    """所得金額(青色申告特別控除・専従者給与の前)を、依頼書の値と画面から読んだ値で計算する。
+    読めなかった値があれば None。土地等の負債の利子は、これがマイナスのときだけ入れる。"""
+    lc = form.get("loss_check")
+    if not lc:
+        return None
+    val = lambda k: to_yen(row[k]) if _nonzero(row.get(k)) else 0
+    total = sum(val(k) for k in lc.get("income", [])) - sum(val(k) for k in lc.get("expenses", []))
+    for k in lc.get("read", []):
+        if reads.get(k) is None:
+            return None
+        total -= reads[k]
+    return total
+
+
+def _read_yen(text) -> int | None:
+    """画面から写した金額。空なら0、読めなければ None。"""
+    if text is None:
+        return None
+    t = str(text).replace(",", "").replace("円", "").replace("△", "-").replace("▲", "-").strip()
+    if t == "":
+        return 0
+    try:
+        return int(round(float(t)))
+    except ValueError:
+        return None
+
+
 def _nonzero(v) -> bool:
     if v is None or (isinstance(v, str) and v.strip() in ("", "0", "-")):
         return False
@@ -53,6 +84,9 @@ def precheck(cfg: Config, form: dict, row: dict, carry: bool) -> list[tuple[dict
     vals = []
     errs = []
     for f in form["fields"]:
+        if "read" in f:   # 画面の値を読む欄(減価償却費など)。入力はしない
+            vals.append((f, READ))
+            continue
         if "text" in f:   # 科目名など決まった文字(金額があるときだけ)。金額がなければ Insert で消す(前年の科目を残さない)
             dep = f.get("only_if")
             vals.append((f, f["text"] if not dep or _nonzero(row.get(dep)) else CLEAR))
@@ -134,10 +168,23 @@ def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, nam
         input_tables(cfg, driver, tables, ctx)
         run_steps(driver, form.get("back_to_page1"), ctx)
     run_steps(driver, form.get("goto_form"), ctx)
+    reads: dict = {}
     for f, v in vals:
-        driver.note(f"欄 {f['name']}: " + ("残す" if v in (None, KEEP) else "消す" if v == CLEAR else "入力"))
         for _ in range(int(f.get("tabs_before", 1))):
             driver.keys(app.get("next_key", "{TAB}"))   # 次の欄へ(達人の決算書は Enter)
+        if v == READ:   # その欄の値を Ctrl+C で写して読む
+            got = driver.copy_value()
+            reads[f["read"]] = _read_yen(got)
+            driver.note(f"欄 {f['name']}: 読んだ値 {reads[f['read']]}")
+            continue
+        if f.get("when_loss") and v not in (None, KEEP, CLEAR):
+            inc = income_before_land(form, row, reads)
+            if inc is None:
+                driver.stop(f"{pid}: 所得金額を計算できない(画面の値を読めなかった)ので、土地等の負債の利子の前で止めます")
+            elif inc >= 0:
+                v = CLEAR   # 所得がマイナスでなければ入れない(前年の値も消す)
+            driver.note(f"所得金額(計算) {inc}")
+        driver.note(f"欄 {f['name']}: " + ("残す" if v in (None, KEEP) else "消す" if v == CLEAR else "入力"))
         if v is None or v == KEEP:
             continue  # 何も押さない=画面の値をそのまま残す
         _press(driver, app["select_existing_keys"])
