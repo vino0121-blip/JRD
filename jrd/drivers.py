@@ -45,6 +45,9 @@ class DryRunDriver:
     def wait(self, sec: float):
         self.log.append(f"WAIT {sec}")
 
+    def stop(self, msg: str):
+        self.log.append(f"STOP {msg}")   # 試し(--dry-run)では止めずに先の手順も見せる
+
     def expect_title(self, part: str):
         self.log.append(f"EXPECT_TITLE {part}")
 
@@ -211,8 +214,33 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
     def type(self, text: str):
         self.check_abort()
         self._log(f"文字 {len(text)}文字")
+        if not text.isascii():
+            # 漢字などはキーで送ると Citrix で文字化けするので、クリップボードから貼り付ける
+            self._set_clipboard(text)
+            time.sleep(0.3)
+            self._keyboard.send_keys("^v", pause=self.key_pause)
+            time.sleep(max(self.step_pause, 0.5))
+            return
         self._keyboard.send_keys(escape_keys(text), with_spaces=True, pause=self.key_pause)
         time.sleep(self.step_pause)
+
+    def _set_clipboard(self, text: str):
+        import win32clipboard   # pywin32(pywinauto といっしょに入る)
+        for _ in range(5):
+            try:
+                win32clipboard.OpenClipboard()
+                break
+            except Exception:
+                time.sleep(0.2)
+        try:
+            win32clipboard.EmptyClipboard()
+            win32clipboard.SetClipboardData(win32clipboard.CF_UNICODETEXT, text)
+        finally:
+            win32clipboard.CloseClipboard()
+
+    def stop(self, msg: str):
+        self._log("止めた(設定の stop)")
+        raise Abort(msg)
 
     def wait(self, sec: float):
         end = time.time() + sec

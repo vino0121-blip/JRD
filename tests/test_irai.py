@@ -276,7 +276,7 @@ def test_input_blank_keeps_previous(cfg):
     d = DryRunDriver()
     run(cfg, d, RunOptions(only={"5000000001"}))
     assert "TYPE 33000" not in d.log
-    page1 = d.log[:d.log.index("KEYS {PGDN}")]
+    page1 = d.log[:next(i for i, x in enumerate(d.log) if x.startswith("STOP"))]
     assert page1.count("KEYS ^a") == 7       # 1ページ目の8欄(⑫科目名を含む)のうち修繕費だけ飛ばす
 
 

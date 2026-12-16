@@ -74,6 +74,8 @@ def run_steps(driver, steps: list[dict], ctx: dict):
                 driver.keys(s["keys"])
         elif "type" in s:
             driver.type(s["type"].format(**ctx))
+        elif "stop" in s:              # ここで止める(まだ操作が決まっていないところ)
+            driver.stop(s["stop"].format(**ctx))
         elif "wait" in s:
             driver.wait(float(s["wait"]))
         elif "expect_title" in s:
