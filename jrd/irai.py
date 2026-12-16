@@ -499,6 +499,11 @@ def check_totals(book: Book, it: Irai) -> list[str]:
     if "【内装・修繕費】" in sums and sums["【内装・修繕費】"] != it.repair_total:
         out.append(f"内装・修繕費: 明細の合計 {sums['【内装・修繕費】']:,} ≠ 依頼書の合計 {it.repair_total:,}")
     it.travel_total = sums.get("【交通費】", 0)
+    for m in it.medical:
+        w = sum(2 if unicodedata.east_asian_width(c) in "FWA" else 1 for c in _s(m.get("支払先")))
+        if w > 56:
+            it.infos.append(f"【要確認】医療費の支払先が長いので途中で切りました(上段・下段で全角28文字まで)")
+            break
     if it.is_blue and has_misc:
         # 交通費以外の雑費は、科目を書いてこないので全部雑費に入れる。科目の分け方は人が確認する(2026-12-16 決定)
         it.infos.append("【要確認】交通費以外の雑費の明細があります。全部雑費(⑯)に入れました。科目を分けるか確認してください")
@@ -607,9 +612,40 @@ ERAS = [(dt.date(2019, 5, 1), "令和"), (dt.date(1989, 1, 8), "平成"), (dt.da
         (dt.date(1912, 7, 30), "大正")]
 
 
-def wareki(v) -> str:
+def _to_date(v):
+    """日付らしい値を date にする。Excelの日付の数字(45000など)・20260315・2026/3/15・2026-03-15。"""
     if isinstance(v, dt.datetime):
-        v = v.date()
+        return v.date()
+    if isinstance(v, dt.date):
+        return v
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        n = int(v)
+        if 19000101 <= n <= 21001231:
+            try:
+                return dt.date(n // 10000, n // 100 % 100, n % 100)
+            except ValueError:
+                return None
+        if 1 <= n <= 80000:
+            return dt.date(1899, 12, 30) + dt.timedelta(days=n)
+        return None
+    t = unicodedata.normalize("NFKC", _s(v))
+    if re.fullmatch(r"\d{5}(\.0+)?", t):
+        return _to_date(float(t))
+    if re.fullmatch(r"\d{8}", t):
+        return _to_date(int(t))
+    m = re.fullmatch(r"(\d{4})[/\-.年](\d{1,2})[/\-.月](\d{1,2})日?", t)
+    if m:
+        try:
+            return dt.date(*map(int, m.groups()))
+        except ValueError:
+            return None
+    return None
+
+
+def wareki(v) -> str:
+    d = _to_date(v)
+    if d is not None:
+        v = d
     if not isinstance(v, dt.date):
         return _s(v)
     for start, name in ERAS:

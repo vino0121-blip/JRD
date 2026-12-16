@@ -53,6 +53,21 @@ def _n(v) -> str:
     return "" if is_blank(v) or (isinstance(v, str) and not re.search(r"\d", v)) else str(yen(v))
 
 
+def _split_width(text: str, width: int = 28) -> tuple[str, str]:
+    """全角14文字(半角28文字)ごとに上段・下段に分ける。入りきらない分は切る。"""
+    import unicodedata as ud
+    rows, cur, w = [], "", 0
+    for ch in text:
+        cw = 2 if ud.east_asian_width(ch) in "FWA" else 1
+        if w + cw > width:
+            rows.append(cur)
+            cur, w = "", 0
+        cur += ch
+        w += cw
+    rows.append(cur)
+    return rows[0], (rows[1] if len(rows) > 1 else "")
+
+
 def _area(v) -> str:
     if is_blank(v):
         return ""
@@ -134,7 +149,8 @@ def family_rows(it: Irai) -> list[list[str]]:
         rel = _s(f.get("続柄"))
         rec = {"氏名": name, "続柄": rel, "生年月日": wareki(f.get("生年月日(和暦)")),
                "扶養区分": _s(f.get("扶養区分➋")), "障害者区分": _s(f.get("障碍者区分")) or "一般",
-               "退職所得を除いた所得金額": _n(f.get("所得金額"))}
+               # 所得0を入れると達人の取り込みでエラーになるので、0は書かない
+               "退職所得を除いた所得金額": "" if _n(f.get("所得金額")) == "0" else _n(f.get("所得金額"))}
         rows.append([rec.get(c, "") for c in FAMILY_COLS])
     return rows
 
@@ -173,7 +189,9 @@ def medical_rows(it: Irai) -> list[list[str]]:
         kind = _s(m.get("内容"))
         k = ("医薬品購入" if "医薬品" in kind else "介護保険サービス" if "介護" in kind
              else "診療_治療" if ("診療" in kind or "治療" in kind) else "その他の医療費")
-        rec = {"医療を受けた方の氏名": _s(m.get("氏名")), "病院・薬局などの支払先の名称_上段": _s(m.get("支払先")),
+        up, low = _split_width(_s(m.get("支払先")))   # 1行は全角14文字まで
+        rec = {"医療を受けた方の氏名": _s(m.get("氏名")), "病院・薬局などの支払先の名称_上段": up,
+               "病院・薬局などの支払先の名称_下段": low,
                f"医療費の区分_{k}_該当区分": "該当", "支払った医療費の額": _n(m.get("医療費")),
                "(4)のうち生命保険や社会保険などで補填される金額": _n(m.get("補填"))}
         rows.append([rec.get(c, "") for c in MEDICAL_COLS])
@@ -181,7 +199,10 @@ def medical_rows(it: Irai) -> list[list[str]]:
 
 
 def donation_rows(it: Irai) -> list[list[str]]:
-    return [[wareki(d.get("支払日")), "", _s(d.get("寄附先")), "", _n(d.get("寄附金額"))] for d in it.donations]
+    rows = []
+    for d in it.donations:
+        rows.append([wareki(d.get("支払日")), "", _s(d.get("寄附先")), "", _n(d.get("寄附金額"))])
+    return rows
 
 
 def write_all(it: Irai, code: str, out_dir: Path) -> list[Path]:

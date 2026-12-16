@@ -125,6 +125,17 @@ def run_steps(driver, steps: list[dict], ctx: dict):
         if "keys" in s:
             for _ in range(int(s.get("repeat", 1))):   # repeat: 同じキーを1回ずつ間をあけて押す
                 driver.keys(s["keys"])
+        elif "ok_until" in s:
+            # 確認メッセージ(ok_title)が出たら keys で閉じる。ok_until の画面に戻ったら終わり
+            n = 0
+            while True:
+                driver.wait_title([s["ok_until"], s["ok_title"]], timeout=float(s.get("timeout", 60)))
+                if not driver.title_is(s["ok_title"]):
+                    break
+                n += 1
+                if n > int(s.get("max", 3)):
+                    raise Abort(f"{ctx.get('id')}: 確認メッセージが{n}回出たので止めました(エラーの可能性)。画面を見てください")
+                driver.keys(s["keys"])
         elif "type" in s:
             text = s["type"].format(**ctx)
             if "{import_dir}" in s["type"] and not ctx.get("import_dir"):

@@ -750,3 +750,24 @@ def test_client_path_for_citrix():
     from jrd.gui_input import client_path
     p = PureWindowsPath(r"C:\Users\u\Documents\JRD\out\import\5000000001_テスト")
     assert client_path(p) == r"\\Client\C$\Users\u\Documents\JRD\out\import\5000000001_テスト"
+
+
+def test_input_imports_before_kessan(cfg):
+    """開いたら先に帳票データのインポート(取り込み用フォルダを \\\\Client\\C$ の名前で入れる)、そのあと決算書。"""
+    run_batch(cfg)
+    dr = DryRunDriver()
+    run(cfg, dr, RunOptions(only={"5000000001"}))
+    i_imp = dr.log.index("WAIT_TITLE インポート対象フォルダの指定")
+    path = dr.log[i_imp + 3]
+    assert path.startswith("TYPE ") and "import" in path and path.rstrip().endswith("架空 太郎1")
+    assert i_imp < dr.log.index("WAIT_TITLE 決算書・内訳書の一覧")
+
+
+def test_csv_fixes_for_import():
+    import datetime as dt
+    from jrd.irai import wareki
+    from jrd.tatsujin import _split_width
+    assert wareki(46096) == wareki(20260315) == wareki("2026/3/15") == wareki(dt.date(2026, 3, 15)) == "令和8年3月15日"
+    up, low = _split_width("あ" * 20)
+    assert up == "あ" * 14 and low == "あ" * 6
+    assert _split_width("ABCクリニック") == ("ABCクリニック", "")
