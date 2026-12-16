@@ -712,7 +712,13 @@ def test_land_ratio_written_as_percent(one):
     edit(p, "収支内訳書作成依頼", Y15="３０％")
     k = read_irai(p).kessan_values()
     assert k["土地等を取得するための負債の利子"] == round(exp["interest"] * 0.3)
-    edit(p, "収支内訳書作成依頼", Y15=None, Y16=None)
+    # 利息の土地割合が空欄なら、1 - 建物比率(建物比率40% → 土地60%)
+    edit(p, "収支内訳書作成依頼", Y15=None, Y16=None, I15=0.4, I16="40%")
     it = read_irai(p)
-    assert it.kessan_values()["土地等を取得するための負債の利子"] == 0
-    assert any("利息の土地割合が空欄" in x for x in it.infos)
+    assert it.kessan_values()["土地等を取得するための負債の利子"] == round(exp["interest"] * 0.6)
+    assert any("建物比率から" in x for x in it.infos)
+    # どちらも空欄なら土地50%で計算して要確認
+    edit(p, "収支内訳書作成依頼", I15=None, I16=None)
+    it = read_irai(p)
+    assert it.kessan_values()["土地等を取得するための負債の利子"] == round(exp["interest"] * 0.5)
+    assert any("建物比率も空欄" in x for x in it.infos)

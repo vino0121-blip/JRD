@@ -207,7 +207,7 @@ class Irai:
         land_interest = 0.0
         for ln in self.loans:
             hits = self.loan_bukken(ln)
-            ratio = _land_ratio(_pct(hits[0].get("利息の土地割合"))) if hits else 0.0
+            ratio = land_ratio_of(hits[0]) if hits else 0.0
             land_interest += num(ln.get("借入金利息")) * ratio
         return {
             "賃貸料": yen(sum(num(i.get("年間合計賃料")) for i in self.income)),
@@ -259,6 +259,16 @@ def _pct(v) -> float:
 
 def _land_ratio(v: float) -> float:
     return v / 100 if v > 1 else v   # 「30」でも「0.3」でも30%とみなす
+
+
+def land_ratio_of(b: dict) -> float:
+    """借入金の利息のうち土地の分の割合。「利息の土地割合」が空欄なら 1 - 建物比率
+    (建物比率40%なら土地60%)。どちらも空欄なら50%(2026-12-16 決定)。"""
+    r = _land_ratio(_pct(b.get("利息の土地割合")))
+    if r:
+        return r
+    bld = _land_ratio(_pct(b.get("建物比率")))
+    return round(1 - bld, 6) if 0 < bld <= 1 else 0.5
 
 
 # ---------------------------------------------------------------- 確認用シートの読み取り
@@ -517,10 +527,14 @@ def check_totals(book: Book, it: Irai) -> list[str]:
         hits = it.loan_bukken(ln)
         if not hits:
             out.append(f"借入金の物件名「{n}」が物件情報にない(土地割合が使えない)")
-        elif len({_land_ratio(_pct(b.get("利息の土地割合"))) for b in hits}) > 1:
+        elif len({land_ratio_of(b) for b in hits}) > 1:
             out.append(f"借入金の物件名「{n}」に当たる物件が{len(hits)}つあり、利息の土地割合が違う(どれを使うか決められない)")
+        elif not _pct(hits[0].get("利息の土地割合")) and not _pct(hits[0].get("建物比率")):
+            it.infos.append(f"【要確認】借入金の物件「{n}」の利息の土地割合も建物比率も空欄なので、"
+                            "土地の割合を50%として土地等を取得するための負債の利子を計算しました")
         elif not _pct(hits[0].get("利息の土地割合")):
-            it.infos.append(f"【要確認】借入金の物件「{n}」の利息の土地割合が空欄か0なので、土地等を取得するための負債の利子は0円にしました")
+            it.infos.append(f"借入金の物件「{n}」は利息の土地割合が空欄なので、建物比率から土地の割合"
+                            f"{land_ratio_of(hits[0]):.0%}で計算しました")
     return out
 
 
