@@ -73,7 +73,10 @@ app:
   # 取り込みのあと業務メニューから決算書まで(カーソルは「データのインポート」にある)
   import_then_kessan: &import_kessan
     - {steps: *import_csv}
-    - {wait: 1.0}
+    - {wait_title: 業務メニュー, exact: true, timeout: 20}
+    - {wait: 2.0}                          # メッセージを閉じたあと、業務メニューがキーを受けるまで待つ
+    - {click_title: true}                  # メッセージを閉じたあとキーが届かないので、業務メニューの上の帯をクリック
+    - {wait: 0.5}
     - {keys: "{LEFT}"}                     # カーソルは「データのインポート」に残る。左1回・上1回で「決算書・内訳書の作成」
     - {keys: "{UP}"}
     - {keys: "{ENTER}"}
