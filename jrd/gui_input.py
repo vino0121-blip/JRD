@@ -179,13 +179,17 @@ def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, nam
             reads[f["read"]] = _read_yen(got)
             driver.note(f"欄 {f['name']}: 読んだ値 {reads[f['read']]}")
             continue
+        if f.get("when_loss"):
+            lc = form.get("loss_check") or {}
+            parts = ", ".join(f"{k}={row.get(k) or 0}" for k in lc.get("income", []) + lc.get("expenses", []))
+            driver.note(f"土地等の利子(依頼書から)={row.get(f['from']) or 0} / {parts} / 画面から={reads}")
         if f.get("when_loss") and v not in (None, KEEP, CLEAR):
             inc = income_before_land(form, row, reads)
             if inc is None:
                 driver.stop(f"{pid}: 所得金額を計算できない(画面の値を読めなかった)ので、土地等の負債の利子の前で止めます")
             elif inc >= 0:
                 v = CLEAR   # 所得がマイナスでなければ入れない(前年の値も消す)
-            driver.note(f"所得金額 {inc}(依頼書からの計算: {income_before_land({**form, 'loss_check': {**form['loss_check'], 'direct': None}}, row, reads)})")
+            driver.note(f"所得金額(計算) {inc}")
         driver.note(f"欄 {f['name']}: " + ("残す" if v in (None, KEEP) else "消す" if v == CLEAR else "入力"))
         if v is None or v == KEEP:
             continue  # 何も押さない=画面の値をそのまま残す
