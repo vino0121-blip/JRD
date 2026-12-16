@@ -704,3 +704,15 @@ def test_strip_citrix_suffix():
     assert strip_remote("開く - \\リモート") == "開く"
     assert strip_remote("所得税の達人(令和07年分版) for Cube - \\\\Remote") == "所得税の達人(令和07年分版) for Cube"
     assert strip_remote("帳票の一括印刷") == "帳票の一括印刷"
+
+
+def test_land_ratio_written_as_percent(one):
+    """利息の土地割合が「30%」のような文字でも読む。空欄ならお知らせを出す。"""
+    p, exp = one
+    edit(p, "収支内訳書作成依頼", Y15="３０％")
+    k = read_irai(p).kessan_values()
+    assert k["土地等を取得するための負債の利子"] == round(exp["interest"] * 0.3)
+    edit(p, "収支内訳書作成依頼", Y15=None, Y16=None)
+    it = read_irai(p)
+    assert it.kessan_values()["土地等を取得するための負債の利子"] == 0
+    assert any("利息の土地割合が空欄" in x for x in it.infos)

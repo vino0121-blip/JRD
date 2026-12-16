@@ -131,6 +131,7 @@ def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, nam
     run_steps(driver, form["open_existing"] if carry else form["create_new"], ctx)
     run_steps(driver, form.get("goto_form"), ctx)
     for f, v in vals:
+        driver.note(f"欄 {f['name']}: " + ("残す" if v in (None, KEEP) else "消す" if v == CLEAR else "入力"))
         for _ in range(int(f.get("tabs_before", 1))):
             driver.keys(app.get("next_key", "{TAB}"))   # 次の欄へ(達人の決算書は Enter)
         if v is None or v == KEEP:

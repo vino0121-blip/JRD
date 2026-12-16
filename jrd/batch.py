@@ -18,7 +18,7 @@ from .jigyosha import Jigyosha
 from .tatsujin import write_all
 
 LIST_HEADER = ["フォルダ", "ファイル", "事業者コード", "コードの決め方", "氏名", "青白", "繰越有無", "物件数",
-               "賃貸料", "礼金・更新料", "租税公課", "損害保険料", "修繕費", "借入金利子", "管理費", "交通費・雑費", "旅費交通費",
+               "賃貸料", "礼金・更新料", "租税公課", "損害保険料", "修繕費", "借入金利子", "管理費", "交通費・雑費", "旅費交通費", "土地等の負債の利子",
                "CSV出力", "警告", "お知らせ", "依頼の種類"]
 PLAN_HEADER = ["顧客コード", "氏名", "決算書キー", "繰越有無", "フォルダ", "ファイル", "依頼の種類", "提出用フォルダ"]
 
@@ -83,7 +83,7 @@ def run_batch(cfg: Config, only_folders: list[str] | None = None, year: int | No
     seen: dict[str, str] = {}
     for folder, path, it, m in people:
         if it is None:
-            lst.append([folder, path.name if path else "", "", "", "", "", "", "", *[""] * 9, "なし", m, "",
+            lst.append([folder, path.name if path else "", "", "", "", "", "", "", *[""] * 10, "なし", m, "",
                         kind_of(folder)])
             continue
         warns = list(it.warnings) + m.warns + ([year_warns[folder]] if folder in year_warns else [])
@@ -113,7 +113,7 @@ def run_batch(cfg: Config, only_folders: list[str] | None = None, year: int | No
             genka_list.extend(report)
         lst.append([folder, path.name, code, m.how, it.name, "青色" if it.is_blue else "白色", carry, len(it.bukken),
                     k["賃貸料"], k["礼金・権利金・更新料"], k["租税公課"], k["損害保険料"], k["修繕費"],
-                    k["借入金利子"], k["管理費"], k["交通費・雑費"], k["旅費交通費"], wrote, " / ".join(warns),
+                    k["借入金利子"], k["管理費"], k["交通費・雑費"], k["旅費交通費"], k["土地等を取得するための負債の利子"], wrote, " / ".join(warns),
                     " / ".join(year_notes.get(folder, []) + it.infos + m.infos), kind_of(folder)])
         if code and not warns and it.bukken:
             plan.append([code, it.name, "blue" if it.is_blue else "shushi", carry, folder, str(path),

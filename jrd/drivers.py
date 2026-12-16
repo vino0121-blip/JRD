@@ -45,6 +45,9 @@ class DryRunDriver:
     def wait(self, sec: float):
         self.log.append(f"WAIT {sec}")
 
+    def note(self, msg: str):
+        pass
+
     def stop(self, msg: str):
         self.log.append(f"STOP {msg}")   # 試し(--dry-run)では止めずに先の手順も見せる
 
@@ -237,6 +240,9 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
             win32clipboard.SetClipboardData(win32clipboard.CF_UNICODETEXT, text)
         finally:
             win32clipboard.CloseClipboard()
+
+    def note(self, msg: str):
+        self._log(msg)
 
     def stop(self, msg: str):
         self._log("止めた(設定の stop)")
