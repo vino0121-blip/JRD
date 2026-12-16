@@ -386,7 +386,7 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         """前面がちょうど title の画面で、その上に何も出ていない(blockers の名前の画面がどこにも見えていない)
         状態が seconds 秒続くまで待つ。印刷が終わって、印刷中の画面やメッセージが全部消えたのを確かめるため。"""
         end = time.time() + timeout
-        since, next_act = None, 0.0
+        since, next_act, tries = None, 0.0, 0
         self._log(f"「{title}」の上に何もない状態を待つ")
         while time.time() < end:
             if self.stop_file.exists():
@@ -404,8 +404,16 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
                     h = self._find_hwnd_by_title([title]) if time.time() > next_act else None
                     if h:
                         next_act = time.time() + 2.0
-                        self._log(f"後ろにある「{title}」を前に出す")
+                        tries += 1
+                        self._log(f"後ろにある「{title}」を前に出す({tries}回目)")
                         self._activate(h)
+                        if tries >= 2 and self._user32.GetForegroundWindow() != h:
+                            # 前に出せないときは、その画面の上の帯を直接クリックする(ボタンのない真ん中)
+                            from pywinauto import mouse
+                            rect = self._ctypes.wintypes.RECT()
+                            self._user32.GetWindowRect(h, self._ctypes.byref(rect))
+                            mouse.click(coords=((rect.left + rect.right) // 2, rect.top + 12))
+                            time.sleep(0.5)
             time.sleep(0.3)
         raise Abort(f"「{title}」の画面に戻りません(いまの画面: '{self._foreground_title()}')。印刷が終わったか見てください")
 
