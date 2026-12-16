@@ -100,9 +100,11 @@ def run_batch(cfg: Config, only_folders: list[str] | None = None, year: int | No
         wrote = "なし"
         if not warns and code:
             try:
-                write_all(it, code, out_import, db.by_code.get(code))
-                if (bl := basic_blanks(it, db.by_code.get(code))):
-                    m.infos.append("【要確認】基本情報で空の項目: " + "・".join(bl) + "(取り込むと達人の値が消える可能性)")
+                bl = basic_blanks(it, db.by_code.get(code))
+                write_all(it, code, out_import, db.by_code.get(code), basic=not bl)
+                if bl:
+                    m.infos.append("【要確認】基本情報で空の項目: " + "・".join(bl)
+                                   + "。基本情報のインポートはしない(取り込むとエラーで止まる・達人の値が消えるため)")
                 wrote = "あり"
                 if carry == "なし":
                     new_rows.append(db.new_row(it, code))

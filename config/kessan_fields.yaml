@@ -52,25 +52,27 @@ app:
     - {wait: 1.0}
     - {keys: "{RIGHT}"}                    # 開いた直後は「基本情報の登録」。右1回・下3回で「データのインポート」
     - {keys: "{DOWN}", repeat: 3}
-    - {keys: "{ENTER}"}
-    - {wait_title: データのインポート, exact: true}
-    - {wait: 1.0}
-    - {keys: "{ENTER}"}                    # 一番上の「基本情報データのインポート」
-    - {wait_title: インポートファイルの選択, timeout: 20}
-    - {wait: 1.0}
-    - {click_title: true}                  # キーが届くように
-    - {keys: "%n"}                         # ファイル名(N)
-    - {keys: "^a"}
-    - {type: "{basic_file}"}               # \\Client\C$\...\<コード>_基本情報.CSV
-    - {wait: 0.5}
-    - {keys: "{ENTER}"}                    # 開く
-    # このあと出るメッセージ(開始・完了)に OK。【要確認】何回出るか。3回以上出たらエラーの可能性で止める
-    - {wait: 2.0}
-    - {ok_until: 業務メニュー, ok_title: *ver, keys: "{ENTER}", max: 2, timeout: 120}
-    - {wait_title: 業務メニュー, exact: true, timeout: 20}
-    - {wait: 2.0}
-    - {click_title: true}
-    - {keys: "{ENTER}"}                    # カーソルは「データのインポート」のまま → もう一度開く
+    - when: basic_file                     # 基本情報CSVがある人だけ(空の項目がある人は batch が作らない → しない)
+      steps:
+        - {keys: "{ENTER}"}
+        - {wait_title: データのインポート, exact: true}
+        - {wait: 1.0}
+        - {keys: "{ENTER}"}                # 一番上の「基本情報データのインポート」
+        - {wait_title: インポートファイルの選択, timeout: 20}
+        - {wait: 1.0}
+        - {click_title: true}              # キーが届くように
+        - {keys: "%n"}                     # ファイル名(N)
+        - {keys: "^a"}
+        - {type: "{basic_file}"}           # \\Client\C$\...\<コード>_基本情報.CSV
+        - {wait: 0.5}
+        - {keys: "{ENTER}"}                # 開く
+        # このあと出るメッセージ(開始・完了)に OK。【要確認】何回出るか。3回以上出たらエラーの可能性で止める
+        - {wait: 2.0}
+        - {ok_until: 業務メニュー, ok_title: *ver, keys: "{ENTER}", max: 2, timeout: 120}
+        - {wait_title: 業務メニュー, exact: true, timeout: 20}
+        - {wait: 2.0}
+        - {click_title: true}              # カーソルは「データのインポート」のまま
+    - {keys: "{ENTER}"}                    # 「データのインポート」を開く
     - {wait_title: データのインポート, exact: true}
     - {wait: 1.0}
     - {keys: "{DOWN}"}                     # 「基本情報データ」→ 下1回で「帳票データのインポート」

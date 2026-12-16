@@ -233,10 +233,9 @@ def test_tatsujin_csv_format(cfg):
     assert rows[2][:2] == ["データ名称", "決算書_不動産所得用不動産所得の収入"]
     assert rows[3][0] == "行の属性" and len(rows[3]) == 19
     assert rows[4][0] == "通常明細行" and rows[4][7] == "該当"
-    basic = list(csv.reader(io.StringIO((d / "5000000001_基本情報.CSV").read_bytes().decode("cp932"))))
-    kv = {r[0]: r[1] for r in basic[4:]}
-    assert kv["青白区分"] == "青色" and kv["生年月日"] == "昭和55年5月5日" and kv["郵便番号"] == "000-0000"
-    assert "メールアドレス" not in kv          # 空欄の項目は書かない(前年の値を残す)
+    # 基本情報で空の項目(架空の依頼書は職業・還付口座などが空)がある人は、基本情報CSVを作らない(取り込むとエラーになる)
+    assert not (d / "5000000001_基本情報.CSV").exists()
+    assert "基本情報のインポートはしない" in read_list(cfg)["架空 太郎1"]["お知らせ"]
     # 白色の人は収支内訳書用のファイル名になる
     d2 = next((cfg.out_dir / "import").glob("5000000002_*"))
     assert (d2 / "5000000002_収支内訳書_不動産所得用不動産所得の収入.CSV").exists()
@@ -796,3 +795,10 @@ def test_basic_csv_fills_from_tatsujin_and_sex(one):
     assert d["性別"] == "男" and d["職業"] == "会社員"
     it.basic["性別"] = "女性"
     assert dict(basic_rows(it))["性別"] == "女"
+
+
+def test_basic_rows_values(one):
+    from jrd.tatsujin import basic_rows
+    p, _ = one
+    kv = dict(basic_rows(read_irai(p)))
+    assert kv["青白区分"] == "青色" and kv["生年月日"] == "昭和55年5月5日" and kv["郵便番号"] == "000-0000"

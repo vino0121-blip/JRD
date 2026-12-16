@@ -8,6 +8,7 @@
 * 建物の金額 = 売買代金 × 建物比率
 * 躯体と設備の分け方: 依頼書の「躯体」「設備」は割合(%)。入っていればその割合、なければ 6:4
 * 「即時・一括償却品」(一括償却資産)と「少額資産」(消耗品費)は、設備の金額から差し引く
+* 一括償却資産は、その年に取得した物件の分を全部まとめて1件の資産にする。少額資産は全部まとめて消耗品費
 * 耐用年数: 躯体47年・設備15年が基本。中古は簡便法(築年月から取得年月までの経過月数で計算)
 * 定額法。償却率は 1÷耐用年数 を小数第3位に切り上げ(定額法の償却率表と同じ値)
 * 事業専用割合 = 貸付割合(空欄・「入力不要」なら100%)
@@ -68,6 +69,7 @@ def plan_assets(it: Irai, cfg: dict, new_person: bool = False) -> tuple[list[dic
     year = int(cfg["target_year"])
     ratio = cfg.get("body_ratio", 0.6)
     assets, report = [], []
+    lump: list[tuple] = []           # 一括償却資産(物件名, 取得日, 金額, 貸付割合)。最後にまとめる
     for b in it.bukken:
         acq = _date(b.get("取得年月(和暦)") or b.get("取得年月"))
         if acq is None:
@@ -124,9 +126,20 @@ def plan_assets(it: Irai, cfg: dict, new_person: bool = False) -> tuple[list[dic
                 for kind_name, kname, cost, life in (("建物", name, body, life_b),
                                                       ("建物附属設備", f"{name}　設備", equip, life_e))]
         if ik:
-            rows.append([it.folder, f"{name}　一括償却資産", "一括償却資産", "1", "式", acq.strftime("%Y-%m"), ik,
-                         "一括償却(3年)", 3, "", "", f"{share:g}", int(ik / 3 * share / 100), base, ""])
+            lump.append((name, acq, ik, share))
         for row in rows:
             report.append(row)
             assets.append(dict(zip(LIST_HEADER, row)))
+    # 一括償却資産は、その年の分を全部まとめて1件にする(物件が2件以上ある人もいる)
+    if lump:
+        total = sum(x[2] for x in lump)
+        shares = {x[3] for x in lump}
+        share = lump[0][3] if len(shares) == 1 else 100
+        last = max(x[1] for x in lump)
+        base = "一括償却資産のまとめ: " + " + ".join(f"{n} {v:,}" for n, _, v, _ in lump)
+        warn = "" if len(shares) == 1 else "【要確認】物件ごとに貸付割合が違う(100%で計算)"
+        row = [it.folder, "一括償却資産", "一括償却資産", "1", "式", last.strftime("%Y-%m"), total,
+               "一括償却(3年)", 3, "", "", f"{share:g}", int(total / 3 * share / 100), base, warn]
+        report.append(row)
+        assets.append(dict(zip(LIST_HEADER, row)))
     return assets, report

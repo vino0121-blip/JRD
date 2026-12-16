@@ -106,7 +106,8 @@ def _db_basic(r: dict | None) -> dict[str, str]:
 
 
 # 基本情報CSVに必ず入れたい項目(取り込むと基本情報が全部入れ直しになるので、空だと達人の値が消える)
-BASIC_NEED = ["青白区分", "性別", "提出税務署", "生年月日", "職業", "郵便番号", "住所_上段", "電話番号_住所"]
+BASIC_NEED = ["青白区分", "性別", "提出税務署", "生年月日", "職業", "郵便番号", "住所_上段", "電話番号_住所",
+              "金融機関名", "本店_支店名", "預金種類区分", "口座番号"]
 
 
 def basic_rows(it: Irai, db_row: dict | None = None) -> list[list[str]]:
@@ -237,11 +238,15 @@ def donation_rows(it: Irai) -> list[list[str]]:
     return rows
 
 
-def write_all(it: Irai, code: str, out_dir: Path, db_row: dict | None = None) -> list[Path]:
-    """1人分のCSVをまとめて書く。中身のない種類はファイルを作らない。"""
+def write_all(it: Irai, code: str, out_dir: Path, db_row: dict | None = None, basic: bool = True) -> list[Path]:
+    """1人分のCSVをまとめて書く。中身のない種類はファイルを作らない。
+    basic=False: 基本情報CSVを作らない(空の項目がある人。取り込むとエラーで止まるので、基本情報のインポートをしない)。"""
     name = it.name
     d = out_dir / f"{code or 'コード未定'}_{it.folder}"
-    files = [write_file(d / f"{code}_{BASIC}.CSV", code, name, BASIC, None, basic_rows(it, db_row))]
+    old = d / f"{code}_{BASIC}.CSV"
+    if old.exists():
+        old.unlink()                       # 前回の基本情報CSVが残っていると取り込んでしまうので消す
+    files = [write_file(old, code, name, BASIC, None, basic_rows(it, db_row))] if basic else []
     for data_name, header, rows in [
         (RENT_BLUE if it.is_blue else RENT_WHITE, RENT_COLS, rent_rows(it)),
         (FAMILY, FAMILY_COLS, family_rows(it)),
