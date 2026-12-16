@@ -270,8 +270,8 @@ def test_input_resume(cfg):
     assert r2.skipped_done == 2 and len(r2.unverified) == 2
 
 
-def test_input_blank_keeps_previous(cfg):
-    """繰越の人で修繕費が空欄 → 修繕費の欄には何も打たない(前年の値を残す)。"""
+def test_input_blank_clears_previous(cfg):
+    """繰越の人で修繕費が空欄 → 修繕費の欄は Insert で消す(去年の金額を残さない)。"""
     p = next((cfg.root / "data" / "依頼書" / "架空 太郎1").glob("*.xlsx"))
     edit(p, "収支内訳書作成依頼", E90=None, C90=None)
     run_batch(cfg)
@@ -279,9 +279,8 @@ def test_input_blank_keeps_previous(cfg):
     run(cfg, d, RunOptions(only={"5000000001"}))
     assert "TYPE 33000" not in d.log
     page1 = d.log[:d.log.index("KEYS {F5}")]
-    # 1ページ目の15欄のうち、空欄の修繕費と⑰その他の経費だけ飛ばす(前年の値を残す)。
-    # 科目名は金額がなくても Insert で消し、その行の金額も消す(前年の科目・金額を残さない)
-    assert page1.count("KEYS {INSERT}") == 13
+    # 1ページ目の15欄すべてで Insert を押す(金額のない欄・科目名も消す)
+    assert page1.count("KEYS {INSERT}") == 15
 
 
 def test_input_total_mismatch_stops(cfg):

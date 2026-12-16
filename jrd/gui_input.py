@@ -57,11 +57,13 @@ def precheck(cfg: Config, form: dict, row: dict, carry: bool) -> list[tuple[dict
             dep = f.get("only_if")
             vals.append((f, f["text"] if not dep or _nonzero(row.get(dep)) else CLEAR))
             continue
+        if not _nonzero(row.get(f["from"])):
+            # 決算書の金額は毎年依頼書から作り直すので、金額のない欄(0円・空欄)は Insert で消す。
+            # 繰り越しの人でも去年の金額を残さない(2026-12-16 決定)
+            vals.append((f, CLEAR))
+            continue
         try:
-            v = resolve(cfg, row, f["from"], "yen", carry, f.get("on_blank"))
-            if v is not None and v not in (KEEP, CLEAR) and not _nonzero(v):
-                v = CLEAR   # 0円は打たずに消す(前年の金額を残さない)
-            vals.append((f, v))
+            vals.append((f, resolve(cfg, row, f["from"], "yen", carry, f.get("on_blank"))))
         except DataError as e:
             errs.append(str(e))
     # 科目名を消す行は、金額も消す(科目のない金額を残さない)
