@@ -129,6 +129,10 @@ def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, nam
     app = cfg.kessan["app"]
     ctx = {"id": pid, "name": name.replace("\u3000", "").replace(" ", "")}
     run_steps(driver, form["open_existing"] if carry else form["create_new"], ctx)
+    if form.get("tables_first"):
+        # 内訳の表(借入金利子・修繕費)を先に入れて、1ページ目の⑨借入金利子・修繕費を先に決める
+        input_tables(cfg, driver, tables, ctx)
+        run_steps(driver, form.get("back_to_page1"), ctx)
     run_steps(driver, form.get("goto_form"), ctx)
     for f, v in vals:
         driver.note(f"欄 {f['name']}: " + ("残す" if v in (None, KEEP) else "消す" if v == CLEAR else "入力"))
@@ -142,7 +146,8 @@ def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, nam
         else:
             driver.type(str(v))
         driver.wait(app.get("after_type_wait", 0))
-    input_tables(cfg, driver, tables, ctx)
+    if not form.get("tables_first"):
+        input_tables(cfg, driver, tables, ctx)
 
     status = "unverified"
     total = form.get("total") or {}

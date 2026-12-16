@@ -87,7 +87,17 @@ blue:                     # 青色申告決算書(不動産所得用)
     - {steps: *fix_year}                   # 申告年度を08に
     - {keys: "^{ENTER}"}                   # 確定(Ctrl+Enter)
     - {steps: *to_kessan}
-  goto_form:              # 決算書の画面が開いたら、一番上の欄から Enter 15回で⑤租税公課の金額の欄へ
+  # 先に3ページ目の内訳の表(借入金利子)を入れてから、1ページ目に戻って入れる
+  tables_first: true
+  back_to_page1:          # 3ページ目 → 1ページ目(帳票切替では、いまいる3ページ目が選ばれている)
+    - {keys: "{F5}"}
+    - {wait: 1.0}
+    - {type: "05"}
+    - {keys: "{ENTER}"}
+    - {wait_title: 帳票切替}
+    - {keys: "{UP}", repeat: 2}
+    - {keys: "{ENTER}"}
+  goto_form:              # 決算書の1ページ目が開いたら、一番上の欄から Enter 15回で⑤租税公課の金額の欄へ
     - {wait: 2.0}
     - {keys: "{ENTER}", repeat: 15}
   # Enter で止まる欄: 白・緑(緑は入力切替で手入力できるため)。黄色の欄(⑱計・㉓など)には止まらない。
@@ -200,7 +210,17 @@ shushi:                   # 収支内訳書(不動産所得用)
     - {steps: *fix_year}                   # 申告年度を08に
     - {keys: "^{ENTER}"}                   # 確定(Ctrl+Enter)
     - {steps: *to_kessan}
-  goto_form:              # 収支内訳書の画面が開いたら、一番上の欄から Enter 19回でイ租税公課の金額の欄へ
+  # 先に2ページ目の内訳の表(借入金利子・修繕費)を入れてから、1ページ目に戻って入れる
+  tables_first: true
+  back_to_page1:          # 2ページ目 → 1ページ目
+    - {keys: "{F5}"}
+    - {wait: 1.0}
+    - {type: "05"}
+    - {keys: "{ENTER}"}
+    - {wait_title: 帳票切替}
+    - {keys: "{UP}"}
+    - {keys: "{ENTER}"}
+  goto_form:              # 収支内訳書の1ページ目が開いたら、一番上の欄から Enter 19回でイ租税公課の金額の欄へ
     - {wait: 2.0}
     - {keys: "{ENTER}", repeat: 19}
   # 自動: ①〜⑤(収入の内訳CSVから) ⑥給料賃金 ⑦減価償却費(減価償却の達人から) ⑨地代家賃 ⑩借入金利子・ハ修繕費(2ページ目の内訳から) 小計・合計

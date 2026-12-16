@@ -278,7 +278,9 @@ def test_input_blank_clears_previous(cfg):
     d = DryRunDriver()
     run(cfg, d, RunOptions(only={"5000000001"}))
     assert "TYPE 33000" not in d.log
-    page1 = d.log[:d.log.index("KEYS {F5}")]
+    # 内訳の表を先に入れて、帳票切替で1ページ目に戻ってから1ページ目を入れる
+    last_switch = len(d.log) - 1 - d.log[::-1].index("WAIT_TITLE 帳票切替")
+    page1 = d.log[last_switch:]
     # 1ページ目の15欄すべてで Insert を押す(金額のない欄・科目名も消す)
     assert page1.count("KEYS {INSERT}") == 15
 
@@ -346,7 +348,8 @@ def test_input_white_tables(cfg):
     assert "TYPE 架空銀行" in d.log and "TYPE 架空工務店" in d.log
     # どの欄も入力の前に Insert で消す。支払先は下段も Insert で消す。
     # 借入金 2行 × (4欄 + 下段1) = 10、修繕費 3行 × (5欄 + 下段2) = 21
-    tables = d.log[d.log.index("KEYS {F5}"):]
+    last_switch = len(d.log) - 1 - d.log[::-1].index("WAIT_TITLE 帳票切替")
+    tables = d.log[d.log.index("KEYS {F5}"):last_switch]
     assert tables.count("KEYS {INSERT}") == 10 + 21
     assert "KEYS {DEL}" not in d.log
     i = d.log.index("WAIT_TITLE 年月日")     # 修繕費の支払日は「年月日」の画面で入れる(令和7年3月15日)
