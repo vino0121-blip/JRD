@@ -99,7 +99,7 @@ app:
   #  ステータスの並び: なにもなし / 作成完了 / 作成完了(電子変換済) / 作成完了(印刷済)
   close_data_head: &close_head
     - {wait_stable: 業務メニュー, seconds: 2, timeout: 60, blockers: [*ver]}
-    - {click_title: true}
+    - {front_app: true}                    # ファイルメニューは本体にあるので、本体を前に出す(業務メニューが前だと Alt+F が効かない)
     - {keys: "%f"}                         # ファイル(F)
     - {wait: 0.5}
     - {keys: "c"}                          # データを閉じる(C)

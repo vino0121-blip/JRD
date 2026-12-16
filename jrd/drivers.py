@@ -93,6 +93,10 @@ class DryRunDriver:
         self.log.append(f"IS_SHOWN {title}")
         return False
 
+    def front_app(self, part: str = "for Cube"):
+        self.check_abort()
+        self.log.append("FRONT_APP")
+
     def split_pdf(self, src: Path, names: list[Path], delete_src: bool = False):
         self.log.append(f"SPLIT_PDF {src.name} -> {', '.join(n.name for n in names)}")
 
@@ -376,6 +380,38 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
                 raise Abort("STOP ファイルがあるため停止")
         self._log(f"止めた(「{part}」が出ない)")
         raise Abort(f"「{'」か「'.join(parts)}」の画面が出ません(いまの画面: '{self._foreground_title()}')")
+
+    def front_app(self, part: str = "for Cube"):
+        """達人の本体の画面(名前に「所得税の達人」と part が入っている)を前に出す。
+        ファイルメニューは本体にあるので、業務メニューが前にあると Alt+F が効かない。"""
+        self.check_abort()
+        h = None
+        proto = self._ctypes.WINFUNCTYPE(self._ctypes.c_bool, self._ctypes.wintypes.HWND, self._ctypes.wintypes.LPARAM)
+        found = []
+
+        def cb(hwnd, _):
+            t = self._title_of(hwnd)
+            if self._user32.IsWindowVisible(hwnd) and "所得税の達人" in t and part in t:
+                found.append(hwnd)
+                return False
+            return True
+        self._user32.EnumWindows(proto(cb), 0)
+        h = found[0] if found else None
+        if not h:
+            raise Abort("達人の本体の画面が見つかりません")
+        for i in range(4):
+            if self._user32.GetForegroundWindow() == h:
+                self._log("本体を前に出した")
+                time.sleep(0.5)
+                return
+            self._activate(h)
+            if i >= 1 and self._user32.GetForegroundWindow() != h:
+                from pywinauto import mouse   # 前に出せないときは本体の上の帯をクリック
+                rect = self._ctypes.wintypes.RECT()
+                self._user32.GetWindowRect(h, self._ctypes.byref(rect))
+                mouse.click(coords=((rect.left + rect.right) // 2, rect.top + 12))
+                time.sleep(0.8)
+        raise Abort(f"達人の本体を前に出せません(いまの画面: '{self._raw_title()}')")
 
     def is_shown(self, title: str) -> bool:
         """その名前(ちょうど)の画面が、前でも後ろでも見えているか。"""

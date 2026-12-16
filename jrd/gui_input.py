@@ -160,6 +160,8 @@ def run_steps(driver, steps: list[dict], ctx: dict):
         elif "wait_stable" in s:       # その画面が前にあって、上に何も出ていない状態が続くまで待つ
             driver.wait_stable(s["wait_stable"], float(s.get("seconds", 3)), float(s.get("timeout", 120)),
                                s.get("blockers", []))
+        elif "front_app" in s:         # 達人の本体の画面を前に出す(ファイルメニューを使うとき)
+            driver.front_app()
         elif "click_title" in s:       # 画面のタイトルの帯をクリックして、キーが届くようにする
             driver.click_title()
         elif "click" in s:             # 前面の画面の左上からの位置をクリック(画面の大きさが違えば止める)
