@@ -178,6 +178,22 @@ def fmt_cell(v, col: dict) -> str:
     return str(v)
 
 
+def _as_date(v):
+    """日付の値。Excelの日付ならそのまま、「2026/3/15」「2026年3月15日」のような文字なら日付にする。"""
+    if hasattr(v, "year") or not isinstance(v, str):
+        return v
+    import datetime
+    import re
+    import unicodedata
+    m = re.search(r"(\d{4})\s*[/\-.年]\s*(\d{1,2})\s*[/\-.月]\s*(\d{1,2})", unicodedata.normalize("NFKC", v))
+    if m:
+        try:
+            return datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        except ValueError:
+            pass
+    return v
+
+
 def _press(driver, keys):
     """キー(1つの文字列、または並べたもの)を順に押す。空なら何もしない。"""
     for k in ([keys] if isinstance(keys, str) else keys or []):
@@ -208,8 +224,16 @@ def input_tables(cfg: Config, driver, tables, ctx: dict):
                     for _ in range(int(n)):
                         driver.keys(t.get("next_key", app.get("next_key", "{TAB}")))
                 _press(driver, app["select_existing_keys"])
-                v = fmt_cell(data.get(col["from"]), col) if data else ""
-                if v:
+                raw = _as_date(data.get(col["from"])) if data and col.get("date") else (
+                    data.get(col["from"]) if data else None)
+                v = fmt_cell(raw, col) if data else ""
+                if v and col.get("date_steps") and hasattr(raw, "year"):
+                    # 日付は「年月日」の小さい画面で入れる(令和を選んで 年・月・日)
+                    y = raw.year - 2018 if raw.year >= 2019 else raw.year
+                    run_steps(driver, col["date_steps"], {**ctx, "y": y, "m": raw.month, "d": raw.day})
+                elif v and col.get("date_steps"):
+                    driver.stop(f"{ctx.get('id')}: {t['name']}の{col['from']}「{v}」を日付として読めないので止めます")
+                elif v:
                     driver.type(v)
                 else:
                     _press(driver, app.get("clear_keys"))

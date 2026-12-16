@@ -239,7 +239,21 @@ shushi:                   # 収支内訳書(不動産所得用)
       columns:
         - {from: 支払先, move: [], after: ["{ENTER}", "{INSERT}"]}
         - {from: 工事名, move: ["{ENTER}"], after: ["{ENTER}", "{INSERT}"]}
-        - {from: 支払日, move: ["{ENTER}"], date: "{y:02d}{m:02d}{d:02d}"}   # 【要確認】日付の打ち方(今は 令和の年2けた・月・日)
+        - from: 支払日
+          move: ["{ENTER}"]
+          date: "{y}.{m}.{d}"      # (この形は使わない。下の date_steps で入れる)
+          date_steps:              # スペースで「年月日」の画面 → 下2回・Enterで令和 → 年 Enter 月 Enter 日 → 確定
+            - {keys: " "}
+            - {wait_title: 年月日}
+            - {keys: "{DOWN}", repeat: 2}
+            - {keys: "{ENTER}"}
+            - {type: "{y}"}
+            - {keys: "{ENTER}"}
+            - {type: "{m}"}
+            - {keys: "{ENTER}"}
+            - {type: "{d}"}
+            - {keys: "^{ENTER}"}   # 確定(Ctrl+Enter)【要確認: Enterだけで閉じるならそれでもよい】
+            - {wait: 0.5}
         - {from: 金額,   move: ["{ENTER}"]}
         - {from: 算入額, move: ["{ENTER}"]}
       next_row:                 # 必要経費算入額から Enter 1回で次の行の支払先(上段)へ

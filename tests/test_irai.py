@@ -335,6 +335,8 @@ def test_guarantee_fee_white_goes_to_misc(tmp_path):
 
 
 def test_input_white_tables(cfg):
+    p = next((cfg.root / "data" / "依頼書" / "架空 太郎2").glob("*.xlsx"))
+    edit(p, "収支内訳書作成依頼", D90="2025/3/15")   # 日付が文字で書かれていても読む
     run_batch(cfg)
     d = DryRunDriver()
     run(cfg, d, RunOptions(only={"5000000002"}))   # 白色・新規
@@ -344,6 +346,8 @@ def test_input_white_tables(cfg):
     tables = d.log[d.log.index("KEYS {F5}"):]
     assert tables.count("KEYS {INSERT}") == 10 + 21
     assert "KEYS {DEL}" not in d.log
+    i = d.log.index("WAIT_TITLE 年月日")     # 修繕費の支払日は「年月日」の画面で入れる(令和7年3月15日)
+    assert [x for x in d.log[i:i + 12] if x.startswith("TYPE")] == ["TYPE 7", "TYPE 3", "TYPE 15"]
 
 
 def test_input_too_many_banks_stops(cfg):
