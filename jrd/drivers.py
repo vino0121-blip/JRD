@@ -417,25 +417,60 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
             src.unlink()
 
     def save_pdf(self, path: Path, dialog_title: str = "名前を付けて保存", timeout: float = 60):
-        """Microsoft Print to PDF の保存画面(手元のPCに出る)に、保存先を入れて保存し、ファイルができるまで待つ。"""
+        """Microsoft Print to PDF の保存画面(手元のPCに出る)に、保存先を入れて保存し、ファイルができるまで待つ。
+        保存画面は前に出ていないこともあるので、画面を探して前に出し、ファイル名の欄に直接入れる。
+        最初に開くフォルダは前回ほかで印刷した場所になるので、フォルダごとの完全なパスを入れる。"""
         path.parent.mkdir(parents=True, exist_ok=True)
         if path.exists():
             path.unlink()                     # 作り直し(上書きの確認画面を出さない)
+        self._log(f"PDF保存画面を待つ({path.name})")
         end = time.time() + timeout
-        while dialog_title not in self._foreground_title():
+        dlg = None
+        from pywinauto import Desktop
+        while dlg is None:
             if self.stop_file.exists():
                 raise Abort("STOP ファイルがあるため停止")
             if time.time() > end:
-                raise Abort(f"PDFの保存画面(「{dialog_title}」)が出ません(いまの画面: '{self._foreground_title()}')")
-            time.sleep(0.3)
+                raise Abort(f"PDFの保存画面(「{dialog_title}」)が出ません(いまの画面: '{self._raw_title()}')")
+            try:
+                for w in Desktop(backend="uia").windows():
+                    if dialog_title in (w.window_text() or "") and "リモート" not in (w.window_text() or ""):
+                        dlg = w
+                        break
+            except Exception:
+                pass
+            if dlg is None:
+                time.sleep(0.5)
         time.sleep(0.5)
-        self._keyboard.send_keys("^a", pause=self.key_pause)      # ファイル名の欄
-        self._keyboard.send_keys(escape_keys(str(path)), with_spaces=True, pause=self.key_pause)
-        self._keyboard.send_keys("{ENTER}", pause=self.key_pause)
+        try:
+            dlg.set_focus()
+        except Exception:
+            pass
+        time.sleep(0.3)
+        done = False
+        try:   # ファイル名の欄(auto_id 1001)に直接入れて、保存ボタン(auto_id 1)を押す
+            edit = dlg.child_window(auto_id="1001", control_type="Edit")
+            edit.set_edit_text(str(path))
+            time.sleep(0.3)
+            dlg.child_window(auto_id="1", control_type="Button").click()
+            done = True
+            self._log("PDF: ファイル名の欄に入れて保存を押した")
+        except Exception as e:
+            self._log(f"PDF: 欄に直接入れられない({type(e).__name__})のでキーで入れる")
+        if not done:   # Alt+N でファイル名の欄へ
+            self._keyboard.send_keys("%n", pause=self.key_pause)
+            time.sleep(0.3)
+            self._keyboard.send_keys("^a", pause=self.key_pause)
+            self._keyboard.send_keys(escape_keys(str(path)), with_spaces=True, pause=self.key_pause)
+            self._keyboard.send_keys("{ENTER}", pause=self.key_pause)
         last = -1
         while time.time() < end:              # ファイルができて、大きさが止まるまで
             time.sleep(1)
             if path.exists() and path.stat().st_size == last and last > 0:
+                self._log(f"PDFができた: {path.name}")
+                time.sleep(1.0)
+                self._bring_back()            # 達人を前に戻す
+                time.sleep(1.0)
                 return
             last = path.stat().st_size if path.exists() else -1
         raise Abort(f"PDFができません: {path}")

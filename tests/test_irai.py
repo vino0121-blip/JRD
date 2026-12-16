@@ -635,10 +635,12 @@ def test_input_prints_pdf_by_kind(cfg):
     assert pdf == [["架空 太郎2", "収支内訳書.pdf"], ["架空 太郎2", "控用_一時.pdf"]]
     assert any("収支内訳書【提出用】/架空 太郎2/収支内訳書.pdf" in x for x in dr.log)
     assert "REST_PDF 控用_一時.pdf -2 -> 別紙.pdf" in dr.log
-    assert dr.log.index("WAIT_TITLE 帳票の一括印刷") > dr.log.index("KEYS s")   # 保存のあと
+    assert dr.log.index("WAIT_TITLE 帳票の一括印刷") > dr.log.index("KEYS ^s")   # 保存(Ctrl+S)のあと
+    assert "KEYS {F2}" in dr.log and "KEYS {ESC}" not in dr.log   # 決算書の画面は F2 で閉じる
     dr1 = DryRunDriver()
     run(cfg, dr1, RunOptions(only={"5000000001"}))
-    assert [x.split("/")[-1] for x in dr1.log if x.startswith("SAVE_PDF")] == ["決算書.pdf", "申告書.pdf"]
+    # 印刷画面は申告書タブから開くので、申告書 → 決算書 の順
+    assert [x.split("/")[-1] for x in dr1.log if x.startswith("SAVE_PDF")] == ["申告書.pdf", "決算書.pdf"]
     assert any("確定申告【提出用】/架空 太郎1/申告書.pdf" in x for x in dr1.log)
     dr2 = DryRunDriver()
     run(cfg, dr2, RunOptions(only={"5000000002"}, skip_save=True, retry={"5000000002"}, progress_file="p2.jsonl"))

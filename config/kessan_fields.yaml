@@ -30,11 +30,15 @@ app:
     - {type: "08"}
   # 決算書の画面から「帳票の一括印刷」まで(印刷で共通)
   to_print: &to_print
-    - {keys: "{ESC}"}                      # 【要確認】決算書の画面を閉じて業務メニューへ戻るキー
+    - {keys: "{F2}"}                       # 決算書の画面を閉じる(ESC だと業務メニューの選択が基本情報に戻る)
     - {wait_title: 業務メニュー, timeout: 20}
     - {keys: "{RIGHT}"}                    # 「決算書・内訳書の作成」から右1回で「帳票の一括印刷」
     - {keys: "{ENTER}"}
     - {wait_title: 帳票の一括印刷}
+  # 実行のあとの「印刷を開始します。よろしいですか？」に OK
+  print_ok: &print_ok
+    - {wait_title: *ver, exact: true, timeout: 20}
+    - {keys: "{ENTER}"}
   # 業務メニューから決算書(不動産所得用)の画面まで(開く・新規作成で共通)
   menu_to_kessan: &to_kessan
     - {wait_title: 業務メニュー, timeout: 20}
@@ -154,9 +158,8 @@ blue:                     # 青色申告決算書(不動産所得用)
     excel: 賃貸料
     control: null
   save:
-    - {keys: "%f"}                         # ファイル(F)メニュー
-    - {keys: "s"}                          # 保存(S)【要確認: このあと出る画面と押すキー】
-    - {wait: 1.5}
+    - {keys: "^s"}                         # 保存(Ctrl+S)
+    - {wait: 2.0}
   # 保存のあと、PDFを作る。出力先は「Microsoft Print to PDF」(保存画面は手元のPCに出るので、ファイル名はプログラムが入れる)
   # 印刷画面の設定は閉じるともとに戻るので、OCR様式と「切り離して印刷」は毎回クリックで選ぶ。
   # 別紙は「決算書(OCR用)」タブには出ないので、OCR用を出したあと「決算書」タブ(控用)に移って別紙を取り出す。
@@ -169,25 +172,29 @@ blue:                     # 青色申告決算書(不動産所得用)
       - {click: [568, 309], size: [1016, 636]}   # 印刷形式「1,2ページ(3,4ページ)を切り離して印刷」(毎回もとに戻るので毎回選ぶ)
       - {click: [44, 383], size: [1016, 636]}    # 「OCR様式(フォーム情報を含めて白紙用紙に印刷)」(提出用。毎回選ぶ)
       - {keys: "{ENTER}"}                  # 実行
+      - {steps: *print_ok}
       - {save_pdf: "決算書.pdf"}
       - {split_pdf: "決算書.pdf", pages: ["決算書-1.pdf", "決算書-2.pdf", "決算書-3.pdf", "決算書-4.pdf"]}
       # 別紙: 「決算書」タブ(控用)を出し、4ページより後ろがあれば別紙.pdf(別紙のない人は作らない)
       - {wait_title: 帳票の一括印刷, timeout: 30}   # 【要確認】実行のあと、印刷画面に戻るか
       - {click: [221, 163], size: [1016, 636]}   # 「決算書」タブ
-      - {keys: "{ENTER}"}
+      - {keys: "{ENTER}"}                  # 実行
+      - {steps: *print_ok}
       - {save_pdf: "控用_一時.pdf"}
       - {rest_pdf: "控用_一時.pdf", skip: 4, to: "別紙.pdf", delete_src: true}
       - {wait_title: 帳票の一括印刷, timeout: 30}
       - {keys: "{F2}"}                     # 閉じる
-    申告まで全部:          # 確認用(控用)。2026/確定申告【提出用】/<個人名>/ に 決算書.pdf・申告書.pdf
+    申告まで全部:          # 確認用(控用)。2026/確定申告【提出用】/<個人名>/ に 申告書.pdf・決算書.pdf
       - {steps: *to_print}
-      - {click: [221, 163], size: [1016, 636]}   # 「決算書」タブ(控用)
-      - {keys: "{ENTER}"}
-      - {save_pdf: "決算書.pdf"}
-      - {wait_title: 帳票の一括印刷, timeout: 30}
-      - {click: [47, 163], size: [1016, 636]}    # 「申告書」タブ
-      - {keys: "{ENTER}"}
+      - {wait: 1.0}                        # 開いたときは「申告書」タブ。そのまま実行
+      - {keys: "{ENTER}"}                  # 実行
+      - {steps: *print_ok}
       - {save_pdf: "申告書.pdf"}
+      - {wait_title: 帳票の一括印刷, timeout: 30}
+      - {click: [221, 163], size: [1016, 636]}   # 「決算書」タブ(控用)
+      - {keys: "{ENTER}"}                  # 実行
+      - {steps: *print_ok}
+      - {save_pdf: "決算書.pdf"}
       - {wait_title: 帳票の一括印刷, timeout: 30}
       - {keys: "{F2}"}
 
@@ -293,32 +300,35 @@ shushi:                   # 収支内訳書(不動産所得用)
     excel: 賃貸料
     control: null
   save:
-    - {keys: "%f"}                         # ファイル(F)メニュー
-    - {keys: "s"}                          # 保存(S)【要確認: このあと出る画面と押すキー】
-    - {wait: 1.5}
+    - {keys: "^s"}                         # 保存(Ctrl+S)
+    - {wait: 2.0}
   # 保存のあと、PDFを作る(青色と同じ考え方)。OCR様式は毎回クリックで選ぶ。別紙は「内訳書」タブ(控用)から取り出す。
   print:
     決算書だけ:            # 提出用(OCR様式)。収支内訳書.pdf・別紙.pdf
       - {steps: *to_print}
       - {click: [306, 166], size: [1016, 636]}   # 「内訳書(OCR用)」タブ
       - {click: [41, 385], size: [1016, 636]}    # 「OCR様式(フォーム情報を含めて白紙用紙に印刷)」(提出用。毎回選ぶ)
-      - {keys: "{ENTER}"}
+      - {keys: "{ENTER}"}                  # 実行
+      - {steps: *print_ok}
       - {save_pdf: "収支内訳書.pdf"}
       - {wait_title: 帳票の一括印刷, timeout: 30}   # 【要確認】実行のあと、印刷画面に戻るか
       - {click: [220, 166], size: [1016, 636]}   # 「内訳書」タブ(控用)
-      - {keys: "{ENTER}"}
+      - {keys: "{ENTER}"}                  # 実行
+      - {steps: *print_ok}
       - {save_pdf: "控用_一時.pdf"}
       - {rest_pdf: "控用_一時.pdf", skip: 2, to: "別紙.pdf", delete_src: true}
       - {wait_title: 帳票の一括印刷, timeout: 30}
       - {keys: "{F2}"}
-    申告まで全部:          # 確認用(控用)。収支内訳書.pdf・申告書.pdf
+    申告まで全部:          # 確認用(控用)。申告書.pdf・収支内訳書.pdf
       - {steps: *to_print}
-      - {click: [220, 166], size: [1016, 636]}   # 「内訳書」タブ(控用)
-      - {keys: "{ENTER}"}
-      - {save_pdf: "収支内訳書.pdf"}
-      - {wait_title: 帳票の一括印刷, timeout: 30}
-      - {click: [47, 166], size: [1016, 636]}    # 「申告書」タブ
-      - {keys: "{ENTER}"}
+      - {wait: 1.0}                        # 開いたときは「申告書」タブ。そのまま実行
+      - {keys: "{ENTER}"}                  # 実行
+      - {steps: *print_ok}
       - {save_pdf: "申告書.pdf"}
+      - {wait_title: 帳票の一括印刷, timeout: 30}
+      - {click: [220, 166], size: [1016, 636]}   # 「内訳書」タブ(控用)
+      - {keys: "{ENTER}"}                  # 実行
+      - {steps: *print_ok}
+      - {save_pdf: "収支内訳書.pdf"}
       - {wait_title: 帳票の一括印刷, timeout: 30}
       - {keys: "{F2}"}
