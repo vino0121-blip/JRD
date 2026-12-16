@@ -472,7 +472,7 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         if delete_src:
             src.unlink()
 
-    def save_pdf(self, path: Path, dialog_title: str = "名前を付けて保存", timeout: float = 60):
+    def save_pdf(self, path: Path, dialog_title: str = "名前を付けて保存", timeout: float = 300):
         """Microsoft Print to PDF の保存画面(手元のPCに出る)に、保存先を入れて保存し、ファイルができるまで待つ。
         保存画面は前に出ていないこともあるので、画面を探して前に出し、ファイル名の欄に直接入れる。
         最初に開くフォルダは前回ほかで印刷した場所になるので、フォルダごとの完全なパスを入れる。"""
@@ -483,41 +483,56 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         end = time.time() + timeout
         dlg = None
         from pywinauto import Desktop
-        while dlg is None:
+        edit = None
+        while edit is None:
+            # 保存画面が見えていて、ファイル名の欄ができあがるまで、何もしない(早すぎると別の画面にキーが行く)
             if self.stop_file.exists():
                 raise Abort("STOP ファイルがあるため停止")
             if time.time() > end:
                 raise Abort(f"PDFの保存画面(「{dialog_title}」)が出ません(いまの画面: '{self._raw_title()}')")
             try:
                 for w in Desktop(backend="uia").windows():
-                    if dialog_title in (w.window_text() or "") and "リモート" not in (w.window_text() or ""):
-                        dlg = w
+                    t = w.window_text() or ""
+                    if dialog_title in t and "リモート" not in t and w.is_visible():
+                        e = w.child_window(auto_id="1001", control_type="Edit")
+                        if e.exists(timeout=0) and e.is_visible() and e.is_enabled():
+                            dlg, edit = w, e
                         break
             except Exception:
                 pass
-            if dlg is None:
+            if edit is None:
                 time.sleep(0.5)
-        time.sleep(0.5)
-        try:
-            dlg.set_focus()
-        except Exception:
-            pass
-        time.sleep(0.3)
+        self._log(f"PDF保存画面が出た: '{dlg.window_text()}'")
+        time.sleep(1.5)                       # 出た直後は中身の準備ができていないことがあるので待つ
+        for _ in range(5):                    # 保存画面を前に出す(前に出たのを確かめるまで)
+            try:
+                dlg.set_focus()
+            except Exception:
+                pass
+            time.sleep(0.5)
+            if dialog_title in self._raw_title():
+                break
+        else:
+            raise Abort(f"PDFの保存画面を前に出せません(いまの画面: '{self._raw_title()}')")
         done = False
-        try:   # ファイル名の欄(auto_id 1001)に直接入れて、保存ボタン(auto_id 1)を押す
-            edit = dlg.child_window(auto_id="1001", control_type="Edit")
+        try:   # ファイル名の欄(auto_id 1001)に直接入れて、入ったのを確かめてから保存ボタン(auto_id 1)を押す
             edit.set_edit_text(str(path))
-            time.sleep(0.3)
+            time.sleep(0.5)
+            if edit.window_text() != str(path):
+                raise RuntimeError("ファイル名が入っていない")
             dlg.child_window(auto_id="1", control_type="Button").click()
             done = True
             self._log("PDF: ファイル名の欄に入れて保存を押した")
         except Exception as e:
             self._log(f"PDF: 欄に直接入れられない({type(e).__name__})のでキーで入れる")
-        if not done:   # Alt+N でファイル名の欄へ
+        if not done:   # Alt+N でファイル名の欄へ(保存画面が前にあるときだけ)
+            if dialog_title not in self._raw_title():
+                raise Abort(f"PDFの保存画面が前にないので止めました(いまの画面: '{self._raw_title()}')")
             self._keyboard.send_keys("%n", pause=self.key_pause)
             time.sleep(0.3)
             self._keyboard.send_keys("^a", pause=self.key_pause)
             self._keyboard.send_keys(escape_keys(str(path)), with_spaces=True, pause=self.key_pause)
+            time.sleep(0.5)
             self._keyboard.send_keys("{ENTER}", pause=self.key_pause)
         last = -1
         while time.time() < end:              # ファイルができて、大きさが止まるまで

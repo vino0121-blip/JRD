@@ -34,11 +34,15 @@ app:
     - {wait_title: 業務メニュー, timeout: 20}
     - {keys: "{RIGHT}"}                    # 「決算書・内訳書の作成」から右1回で「帳票の一括印刷」
     - {keys: "{ENTER}"}
-    - {wait_title: 帳票の一括印刷}
+    - {wait_title: 帳票の一括印刷, timeout: 30}
+    - {wait: 2.0}                          # 印刷画面の中身が出そろうまで
   # 実行のあとの「印刷を開始します。よろしいですか？」に OK
   print_ok: &print_ok
-    - {wait_title: *ver, exact: true, timeout: 20}
+    - {wait_title: *ver, exact: true, timeout: 30}
+    - {wait: 1.0}
+    - {click_title: true}                  # キーが届くように
     - {keys: "{ENTER}"}
+    # このあと save_pdf が「印刷結果を名前を付けて保存」が見えてファイル名の欄ができるまで待つ(最大5分)
   # 帳票データのインポート(収入・家族・源泉などのCSVを取り込む)。2ページ目の収入は取り込んだもので全部上書きされる
   #  フォルダは達人(Citrix)側から見た名前 \\Client\C$\Users\...\out\import\<コード>_<名前> を入れる(確認済み)
   import_csv: &import_csv
@@ -226,13 +230,15 @@ blue:                     # 青色申告決算書(不動産所得用)
       - {save_pdf: "決算書.pdf"}
       - {split_pdf: "決算書.pdf", pages: ["決算書-1.pdf", "決算書-2.pdf", "決算書-3.pdf", "決算書-4.pdf"]}
       # 別紙: 「決算書」タブ(控用)を出し、4ページより後ろがあれば別紙.pdf(別紙のない人は作らない)
-      - {wait_title: 帳票の一括印刷, timeout: 30}   # 【要確認】実行のあと、印刷画面に戻るか
+      - {wait_title: 帳票の一括印刷, timeout: 60}
+      - {wait: 2.0}   # 【要確認】実行のあと、印刷画面に戻るか
       - {click: [221, 163], size: [1016, 636]}   # 「決算書」タブ
       - {keys: "{ENTER}"}                  # 実行
       - {steps: *print_ok}
       - {save_pdf: "控用_一時.pdf"}
       - {rest_pdf: "控用_一時.pdf", skip: 4, to: "別紙.pdf", delete_src: true}
-      - {wait_title: 帳票の一括印刷, timeout: 30}
+      - {wait_title: 帳票の一括印刷, timeout: 60}
+      - {wait: 2.0}
       - {keys: "{F2}"}                     # 閉じる
     申告まで全部:          # 確認用(控用)。2026/確定申告【提出用】/<個人名>/ に 申告書.pdf・決算書.pdf
       - {steps: *to_print}
@@ -240,12 +246,14 @@ blue:                     # 青色申告決算書(不動産所得用)
       - {keys: "{ENTER}"}                  # 実行
       - {steps: *print_ok}
       - {save_pdf: "申告書.pdf"}
-      - {wait_title: 帳票の一括印刷, timeout: 30}
+      - {wait_title: 帳票の一括印刷, timeout: 60}
+      - {wait: 2.0}
       - {click: [221, 163], size: [1016, 636]}   # 「決算書」タブ(控用)
       - {keys: "{ENTER}"}                  # 実行
       - {steps: *print_ok}
       - {save_pdf: "決算書.pdf"}
-      - {wait_title: 帳票の一括印刷, timeout: 30}
+      - {wait_title: 帳票の一括印刷, timeout: 60}
+      - {wait: 2.0}
       - {keys: "{F2}"}
 
 shushi:                   # 収支内訳書(不動産所得用)
@@ -361,13 +369,15 @@ shushi:                   # 収支内訳書(不動産所得用)
       - {keys: "{ENTER}"}                  # 実行
       - {steps: *print_ok}
       - {save_pdf: "収支内訳書.pdf"}
-      - {wait_title: 帳票の一括印刷, timeout: 30}   # 【要確認】実行のあと、印刷画面に戻るか
+      - {wait_title: 帳票の一括印刷, timeout: 60}
+      - {wait: 2.0}   # 【要確認】実行のあと、印刷画面に戻るか
       - {click: [220, 166], size: [1016, 636]}   # 「内訳書」タブ(控用)
       - {keys: "{ENTER}"}                  # 実行
       - {steps: *print_ok}
       - {save_pdf: "控用_一時.pdf"}
       - {rest_pdf: "控用_一時.pdf", skip: 2, to: "別紙.pdf", delete_src: true}
-      - {wait_title: 帳票の一括印刷, timeout: 30}
+      - {wait_title: 帳票の一括印刷, timeout: 60}
+      - {wait: 2.0}
       - {keys: "{F2}"}
     申告まで全部:          # 確認用(控用)。申告書.pdf・収支内訳書.pdf
       - {steps: *to_print}
@@ -375,10 +385,12 @@ shushi:                   # 収支内訳書(不動産所得用)
       - {keys: "{ENTER}"}                  # 実行
       - {steps: *print_ok}
       - {save_pdf: "申告書.pdf"}
-      - {wait_title: 帳票の一括印刷, timeout: 30}
+      - {wait_title: 帳票の一括印刷, timeout: 60}
+      - {wait: 2.0}
       - {click: [220, 166], size: [1016, 636]}   # 「内訳書」タブ(控用)
       - {keys: "{ENTER}"}                  # 実行
       - {steps: *print_ok}
       - {save_pdf: "収支内訳書.pdf"}
-      - {wait_title: 帳票の一括印刷, timeout: 30}
+      - {wait_title: 帳票の一括印刷, timeout: 60}
+      - {wait: 2.0}
       - {keys: "{F2}"}
