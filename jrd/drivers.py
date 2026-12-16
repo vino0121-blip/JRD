@@ -388,7 +388,7 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         raise Abort("達人の画面が一番前に来ないので止めました")
 
     def click(self, x: int, y: int, size=None):
-        """前面の画面(達人の画面)の左上から (x, y) の位置をクリックする。
+        """前面の画面(達人の画面)の左上から (x, y) の位置をクリックする(マイナスなら右下から)。
         画面の左上からの位置なので、画面を動かしてもずれない。size([幅, 高さ])と大きさが違えば
         (最大化した・拡大率が違うなど)ずれるので、クリックせずに止める。"""
         self.check_abort()
@@ -400,7 +400,11 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
             if abs(w - size[0]) > 12 or abs(h - size[1]) > 12:
                 raise Abort(f"画面の大きさが想定({size[0]}×{size[1]})と違う({w}×{h})ので、クリックせずに止めました。"
                             "最大化していれば元に戻してください")
-        mouse.click(coords=(rect.left + int(x), rect.top + int(y)))
+        # マイナスは右端・下端からの位置(画面の大きさが変わっても下のボタンを押せるように)
+        px = rect.right + int(x) if int(x) < 0 else rect.left + int(x)
+        py = rect.bottom + int(y) if int(y) < 0 else rect.top + int(y)
+        self._log(f"クリック {x},{y} '{self._raw_title()}'")
+        mouse.click(coords=(px, py))
         time.sleep(0.5)
 
     def click_title(self):
