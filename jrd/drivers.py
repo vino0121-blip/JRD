@@ -217,6 +217,34 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         except Exception:
             pass
 
+    def _title_of(self, hwnd) -> str:
+        n = self._user32.GetWindowTextLengthW(hwnd)
+        buf = self._ctypes.create_unicode_buffer(n + 1)
+        self._user32.GetWindowTextW(hwnd, buf, n + 1)
+        return buf.value
+
+    def _find_hwnd_by_title(self, titles: list[str]):
+        """見えている画面のうち、名前(「 - \\リモート」を除く)がちょうど titles のどれかのもの。"""
+        found = []
+        proto = self._ctypes.WINFUNCTYPE(self._ctypes.c_bool, self._ctypes.wintypes.HWND, self._ctypes.wintypes.LPARAM)
+
+        def cb(hwnd, _):
+            if self._user32.IsWindowVisible(hwnd) and strip_remote(self._title_of(hwnd)).strip() in titles:
+                found.append(hwnd)
+                return False
+            return True
+        self._user32.EnumWindows(proto(cb), 0)
+        return found[0] if found else None
+
+    def _activate(self, hwnd):
+        try:
+            self._user32.keybd_event(0x12, 0, 0, 0)
+            self._user32.keybd_event(0x12, 0, 2, 0)
+            self._user32.SetForegroundWindow(hwnd)
+        except Exception:
+            pass
+        time.sleep(0.5)
+
     def keys(self, keys: str):
         self.check_abort()
         self._log(f"キー {keys}")
@@ -301,11 +329,20 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         end = time.time() + timeout
         parts = part if isinstance(part, list) else [part]   # 並べたときは、どれかがちょうど出るまで
         exact = exact or isinstance(part, list)
+        next_look = time.time() + 1.0
         while time.time() < end:
             t = self._foreground_title().strip()
             if any((t == p) if exact else (p in t) for p in parts):
                 time.sleep(0.3)
                 return
+            if exact and time.time() > next_look:
+                # Citrix ではメッセージが前に出ず、後ろで灰色のまま待っていることがある。見つけたら前に出す
+                next_look = time.time() + 1.0
+                h = self._find_hwnd_by_title(parts)
+                if h:
+                    self._log(f"後ろにある「{strip_remote(self._title_of(h))}」を前に出す")
+                    self._activate(h)
+                    continue
             time.sleep(0.2)
             if self.stop_file.exists():
                 raise Abort("STOP ファイルがあるため停止")
