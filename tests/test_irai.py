@@ -740,3 +740,13 @@ def test_land_interest_only_when_loss(cfg):
     run(cfg, d, RunOptions(only={"5000000001"}, retry={"5000000001"}))
     assert f"TYPE {land}" not in d.log
     assert not any(x.startswith("STOP") and "所得金額" in x for x in d.log)
+
+
+def test_land_interest_uses_screen_income(cfg):
+    """青色は画面の㉑(青色申告特別控除前の所得金額)を読めたら、それで決める。"""
+    run_batch(cfg)
+    land = read_irai(next((cfg.root / "data" / "依頼書" / "架空 太郎1").glob("*.xlsx"))).kessan_values()[
+        "土地等を取得するための負債の利子"]
+    d = DryRunDriver(copied=["0", "-500,000"])     # 減価償却費0でも、画面の所得金額がマイナスなら入れる
+    run(cfg, d, RunOptions(only={"5000000001"}))
+    assert d.log.count("COPY") == 2 and f"TYPE {land}" in d.log
