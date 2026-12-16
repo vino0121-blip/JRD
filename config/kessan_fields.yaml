@@ -95,7 +95,7 @@ app:
     - {wait: 2.0}
   # 印刷のあと、データを閉じる。帳票の一括印刷をF2で閉じてから(閉じないと全体を閉じられない)
   #  ファイル → データを閉じる(C) →「現在データは開かれています。編集中のデータを保存します。よろしいですか？」
-  #  開いたときカーソルは「はい」。Shift+Tab 2回でステータスの欄(コメントの欄を戻る)【要確認】
+  #  開いたときカーソルは「はい」。Tab 3回でステータスの欄
   #  ステータスの並び: なにもなし / 作成完了 / 作成完了(電子変換済) / 作成完了(印刷済)
   close_data_head: &close_head
     - {wait_stable: 業務メニュー, seconds: 2, timeout: 60, blockers: [*ver]}
@@ -106,8 +106,7 @@ app:
     - {wait_title: *ver, exact: true, timeout: 20}
     - {wait: 1.0}
     - {click_title: true}
-    - {keys: "+{TAB}"}                     # はい → コメント
-    - {keys: "+{TAB}"}                     # コメント → ステータス
+    - {keys: "{TAB}", repeat: 3}           # はい → いいえ → キャンセル → ステータス(Shiftは効かないことがあるのでTabで回る)
     - {keys: "{HOME}"}                     # 一番上(なにもなし)から数える
   close_data_tail: &close_tail
     - {wait: 0.5}
