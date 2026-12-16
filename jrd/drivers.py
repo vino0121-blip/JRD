@@ -386,7 +386,7 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         """前面がちょうど title の画面で、その上に何も出ていない(blockers の名前の画面がどこにも見えていない)
         状態が seconds 秒続くまで待つ。印刷が終わって、印刷中の画面やメッセージが全部消えたのを確かめるため。"""
         end = time.time() + timeout
-        since = None
+        since, next_act = None, 0.0
         self._log(f"「{title}」の上に何もない状態を待つ")
         while time.time() < end:
             if self.stop_file.exists():
@@ -398,11 +398,13 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
                     return
             else:
                 since = None
-                if self._foreground_title().strip() != title:
-                    h = self._find_hwnd_by_title([title])
-                    fg = self._foreground_title().strip()
-                    # PDF保存のあと手元の画面が前に残っているときは、印刷画面を前に戻す(達人の別の画面が出ているときは待つ)
-                    if h and not self._front_ok_inner() and fg != "":
+                if self._foreground_title().strip() != title and not (blockers and self._find_hwnd_by_title(list(blockers))):
+                    # 印刷画面が後ろにある(達人の本体や手元の画面が前にある)ときは、印刷画面を前に戻す。
+                    # メッセージ(blockers)が出ているあいだは戻さずに待つ
+                    h = self._find_hwnd_by_title([title]) if time.time() > next_act else None
+                    if h:
+                        next_act = time.time() + 2.0
+                        self._log(f"後ろにある「{title}」を前に出す")
                         self._activate(h)
             time.sleep(0.3)
         raise Abort(f"「{title}」の画面に戻りません(いまの画面: '{self._foreground_title()}')。印刷が終わったか見てください")
@@ -601,8 +603,7 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
             if path.exists() and path.stat().st_size == last and last > 0:
                 self._log(f"PDFができた: {path.name}")
                 time.sleep(1.0)
-                self._bring_back()            # 達人を前に戻す
-                time.sleep(1.0)
+                # 前に戻すのは次の手順(印刷画面を待つ wait_stable)でやる。ここで本体を前に出すと印刷画面が後ろに隠れる
                 return
             last = path.stat().st_size if path.exists() else -1
         raise Abort(f"PDFができません: {path}")
