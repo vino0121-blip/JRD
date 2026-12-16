@@ -636,7 +636,10 @@ def test_input_prints_pdf_by_kind(cfg):
     assert any("収支内訳書【提出用】/架空 太郎2/収支内訳書.pdf" in x for x in dr.log)
     assert "REST_PDF 控用_一時.pdf -2 -> 別紙.pdf" in dr.log
     assert dr.log.index("WAIT_TITLE 帳票の一括印刷") > dr.log.index("KEYS ^s")   # 保存(Ctrl+S)のあと
-    assert "KEYS {F2}" in dr.log and "KEYS {ESC}" not in dr.log   # 決算書の画面は F2 で閉じる
+    # 決算書の画面は F2 で閉じる(ESC は印刷のあと業務メニューを閉じるときだけ)
+    assert "KEYS {F2}" in dr.log and "KEYS {ESC}" not in dr.log[:dr.log.index("WAIT_STABLE 業務メニュー")]
+    i_esc = dr.log.index("KEYS {ESC}")
+    assert dr.log[i_esc:].index("KEYS %f") > 0
     dr1 = DryRunDriver()
     run(cfg, dr1, RunOptions(only={"5000000001"}))
     # 印刷画面は申告書タブから開くので、申告書 → 決算書 の順
