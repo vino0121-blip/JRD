@@ -149,6 +149,7 @@ class Irai:
     repair_total: int = 0                   # 内装・修繕費 合計
     repairs: list[dict] = field(default_factory=list)    # 内装・修繕費の明細(支払先・支払日・金額)
     misc_total: int = 0                     # 交通費・雑費 合計
+    travel_total: int = 0                   # そのうち【交通費】の明細の合計(青色は旅費交通費に分ける)
     basic: dict = field(default_factory=dict)            # 署名日〜生年月日
     gensen: dict = field(default_factory=dict)           # 源泉徴収票(1枚目)
     gensen_other: list[dict] = field(default_factory=list)
@@ -222,8 +223,11 @@ class Irai:
             "管理費": yen(sum(num(c.get("管理費、修繕積立金")) + num(c.get("賃貸管理手数料")) for c in self.costs)
                         + self._purchase("管理費")),
             # 白色: 借入金の保証料・保険料と、少額資産(消耗品費)は雑費に入れる(2026-11-30 決定)
+            # 青色: 交通費は旅費交通費に分ける(2026-12-16 決定)。交通費以外の雑費の分け方は確認中(今は雑費)
             "交通費・雑費": self.misc_total + yen(self._purchase("雑費"))
-                          + (0 if self.is_blue else self.loan_fees() + yen(self._purchase("少額資産"))),
+                          + (-self.travel_total if self.is_blue
+                             else self.loan_fees() + yen(self._purchase("少額資産"))),
+            "旅費交通費": self.travel_total if self.is_blue else 0,
             # 青色: 借入金の保証料は支払手数料、保険料はその他の経費(2026-12-15 決定)
             "支払手数料": yen(sum(num(ln.get("保証料")) for ln in self.loans)) if self.is_blue else 0,
             "その他の経費": yen(sum(num(ln.get("保険料")) for ln in self.loans)) if self.is_blue else 0,
@@ -474,6 +478,7 @@ def check_totals(book: Book, it: Irai) -> list[str]:
         sums[key] = yen(s)
     if "【内装・修繕費】" in sums and sums["【内装・修繕費】"] != it.repair_total:
         out.append(f"内装・修繕費: 明細の合計 {sums['【内装・修繕費】']:,} ≠ 依頼書の合計 {it.repair_total:,}")
+    it.travel_total = sums.get("【交通費】", 0)
     misc = sums.get("【交通費】", 0) + sums.get("【雑費】", 0)
     if misc != it.misc_total:
         out.append(f"交通費・雑費: 明細の合計 {misc:,} ≠ 依頼書の合計 {it.misc_total:,}")

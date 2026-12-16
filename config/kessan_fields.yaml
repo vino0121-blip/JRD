@@ -99,13 +99,15 @@ blue:                     # 青色申告決算書(不動産所得用)
     - {name: ⑦修繕費,       from: 修繕費,       tabs_before: 1}
     - {name: ⑫科目名,       text: 管理費,       tabs_before: 5, only_if: 管理費}   # ⑧⑨⑩⑪を通る
     - {name: ⑫管理費,       from: 管理費,       tabs_before: 1}
-    - {name: ⑬科目名,       text: 雑費,         tabs_before: 1, only_if: 交通費・雑費}
-    - {name: ⑬雑費,         from: 交通費・雑費, tabs_before: 1}
+    - {name: ⑬科目名,       text: 旅費交通費,   tabs_before: 1, only_if: 旅費交通費}   # 依頼書の【交通費】
+    - {name: ⑬旅費交通費,   from: 旅費交通費,   tabs_before: 1}
     - {name: ⑭科目名,       text: 消耗品費,     tabs_before: 1, only_if: 消耗品費}
     - {name: ⑭消耗品費,     from: 消耗品費,     tabs_before: 1}
     - {name: ⑮科目名,       text: 支払手数料,   tabs_before: 1, only_if: 支払手数料}
     - {name: ⑮支払手数料,   from: 支払手数料,   tabs_before: 1}
-    - {name: その他の経費,   from: その他の経費, tabs_before: 3}   # ⑰。⑯の科目名・金額を通る。借入金の保険料
+    - {name: ⑯科目名,       text: 雑費,         tabs_before: 1, only_if: 交通費・雑費}   # 交通費以外の雑費(分け方は確認中)
+    - {name: ⑯雑費,         from: 交通費・雑費, tabs_before: 1}
+    - {name: その他の経費,   from: その他の経費, tabs_before: 1}   # ⑰。借入金の保険料
     - {name: 土地等を取得するための負債の利子, from: 土地等を取得するための負債の利子, tabs_before: 6}   # ⑰→⑲→⑳→㉑→㉒左→㉒金額→土地等(⑱・㉓は止まらない)
   # 内訳の表(1行ずつ入力)。⑨借入金利子は内訳の表から自動で入る【要確認: 青色の内訳の行数】
   tables:

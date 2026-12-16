@@ -46,7 +46,8 @@ def test_values_match(one):
     assert k["租税公課"] == exp["tax"] and k["損害保険料"] == exp["ins"]
     assert k["管理費"] == exp["kanri"]            # 「賃料にて相殺済」は0円扱い
     assert k["借入金利子"] == exp["interest"]
-    assert k["修繕費"] == exp["repair"] and k["交通費・雑費"] == exp["misc"]
+    # 青色: 交通費(1,200)は旅費交通費に分ける
+    assert k["修繕費"] == exp["repair"] and k["交通費・雑費"] == exp["misc"] - 1_200 and k["旅費交通費"] == 1_200
     assert k["土地等を取得するための負債の利子"] == round(exp["interest"] * 0.3)
     assert it.is_blue and len(it.bukken) == 2 and len(it.family) == 2 and len(it.donations) == 1
 
@@ -277,7 +278,7 @@ def test_input_blank_keeps_previous(cfg):
     run(cfg, d, RunOptions(only={"5000000001"}))
     assert "TYPE 33000" not in d.log
     page1 = d.log[:d.log.index("KEYS {F5}")]
-    assert page1.count("KEYS {INSERT}") == 7  # 1ページ目の8欄(⑫科目名を含む)のうち修繕費だけ飛ばす
+    assert page1.count("KEYS {INSERT}") == 9  # 空欄(修繕費)と金額のない科目名の欄は飛ばす
 
 
 def test_input_total_mismatch_stops(cfg):
@@ -320,7 +321,7 @@ def test_guarantee_fee_blue(one):
     it = read_irai(p)
     k = it.kessan_values()
     assert it.warnings == [] and k["支払手数料"] == 5_000 and k["その他の経費"] == 2_000
-    assert k["交通費・雑費"] == exp["misc"]
+    assert k["交通費・雑費"] == exp["misc"] - 1_200   # 交通費は旅費交通費へ
     assert any("支払手数料に入れました" in x for x in it.infos)
     assert any("その他の経費に入れました" in x for x in it.infos)
 
@@ -434,7 +435,7 @@ def test_purchase_costs_added_to_expenses(one):
     edit(p, "収支内訳書作成依頼", S15=10_000, T15=2_000, U15=3_000, V15=4_000, X15=50_000)
     k = read_irai(p).kessan_values()
     assert k["租税公課"] == exp["tax"] + 10_000 and k["損害保険料"] == exp["ins"] + 2_000
-    assert k["管理費"] == exp["kanri"] + 3_000 and k["交通費・雑費"] == exp["misc"] + 4_000
+    assert k["管理費"] == exp["kanri"] + 3_000 and k["交通費・雑費"] == exp["misc"] - 1_200 + 4_000
     assert k["消耗品費"] == 50_000
 
 
