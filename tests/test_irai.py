@@ -743,3 +743,10 @@ def test_land_interest_only_when_loss(cfg):
     assert f"TYPE {land}" not in d.log
     assert not any(x.startswith("STOP") and "所得金額" in x for x in d.log)
 
+
+
+def test_client_path_for_citrix():
+    from pathlib import PureWindowsPath
+    from jrd.gui_input import client_path
+    p = PureWindowsPath(r"C:\Users\u\Documents\JRD\out\import\5000000001_テスト")
+    assert client_path(p) == r"\\Client\C$\Users\u\Documents\JRD\out\import\5000000001_テスト"

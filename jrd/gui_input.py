@@ -126,7 +126,10 @@ def run_steps(driver, steps: list[dict], ctx: dict):
             for _ in range(int(s.get("repeat", 1))):   # repeat: 同じキーを1回ずつ間をあけて押す
                 driver.keys(s["keys"])
         elif "type" in s:
-            driver.type(s["type"].format(**ctx))
+            text = s["type"].format(**ctx)
+            if "{import_dir}" in s["type"] and not ctx.get("import_dir"):
+                raise Abort(f"{ctx.get('id')}: 取り込み用のフォルダ(out/import/{ctx.get('id')}_…)がありません。先に batch を動かしてください")
+            driver.type(text)
         elif "stop" in s:              # ここで止める(まだ操作が決まっていないところ)
             driver.stop(s["stop"].format(**ctx))
         elif "wait" in s:
@@ -160,10 +163,25 @@ def run_steps(driver, steps: list[dict], ctx: dict):
             raise ValueError(f"不明な操作: {s}")
 
 
+def client_path(p: Path) -> str:
+    """手元のフォルダを、Citrix(達人)側から見た名前にする。C:\\Users\\... → \\\\Client\\C$\\Users\\..."""
+    s = str(p).replace("/", "\\")
+    if len(s) >= 2 and s[1] == ":":
+        return "\\\\Client\\" + s[0].upper() + "$" + s[2:]
+    return s
+
+
+def import_dir_of(cfg: Config, pid: str) -> str:
+    """batch が出した取り込み用CSVのフォルダ(out/import/<コード>_<名前>)。Citrix側の名前で返す。"""
+    hits = sorted((cfg.out_dir / "import").glob(f"{pid}_*"))
+    return client_path(hits[0].resolve()) if hits else ""
+
+
 def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, name: str, carry: bool,
                  opts: RunOptions, tables=(), kind: str = "", pdf_dir: str = "") -> str:
     app = cfg.kessan["app"]
-    ctx = {"id": pid, "name": name.replace("\u3000", "").replace(" ", "")}
+    ctx = {"id": pid, "name": name.replace("\u3000", "").replace(" ", ""),
+           "import_dir": import_dir_of(cfg, pid)}
     run_steps(driver, form["open_existing"] if carry else form["create_new"], ctx)
     if form.get("tables_first"):
         # 内訳の表(借入金利子・修繕費)を先に入れて、1ページ目の⑨借入金利子・修繕費を先に決める
