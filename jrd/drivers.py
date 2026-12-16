@@ -143,6 +143,12 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         return bool(self._app_pid) and self._front_pid() == self._app_pid
 
     def _front_ok(self) -> bool:
+        ok = self._front_ok_inner()
+        if ok:
+            self._last_hwnd = self._user32.GetForegroundWindow()
+        return ok
+
+    def _front_ok_inner(self) -> bool:
         """前面が達人の画面か。名前に「所得税の達人」が入っているか、名前が一覧にあるか、Citrix の画面(名前の後ろに「 - \\リモート」)なら達人とみなす
         (Citrix で動いているのは達人だけ。手元の Excel やブラウザには付かない)。"""
         if self._same_process_as_app():
@@ -158,12 +164,43 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         self._user32.GetCursorPos(self._ctypes.byref(pt))
         if pt.x <= 2 and pt.y <= 2:
             raise Abort("マウスが左上隅にあるため停止")
-        end = time.time() + 3   # 画面が切り替わる途中は一瞬ほかの画面になることがあるので、少し待つ
+        end = time.time() + 2   # 画面が切り替わる途中は一瞬ほかの画面になることがあるので、少し待つ
         while not self._front_ok():
             if time.time() > end:
-                self._log("止めた(前面が達人ではない)")
-                raise Abort(f"前面のウィンドウが達人ではない: '{self._raw_title()}'")
+                self._recover()
+                break
             time.sleep(0.2)
+
+    def _recover(self):
+        """復帰処理: 別の窓(更新のお知らせなど)が前に出たら、さっきまでの達人の画面を前に戻して続ける。
+        戻せないときは、人が達人を前に出すまで待つ(そのあいだキーは送らない)。"""
+        self._log(f"別の窓が前に出た: '{self._raw_title()}'")
+        for _ in range(3):
+            self._bring_back()
+            time.sleep(1.0)
+            if self._front_ok():
+                self._log("達人を前に戻した")
+                time.sleep(1.0)
+                return
+        self.wait_front()
+        self._log("達人が前に戻った")
+
+    def _bring_back(self):
+        hwnd = getattr(self, "_last_hwnd", None)
+        if not hwnd or not self._user32.IsWindow(hwnd):
+            win = self._find_window()
+            hwnd = win.handle if win is not None else None
+        if not hwnd:
+            return
+        try:
+            # Windows は別のプログラムが前に出るのを嫌うので、Alt を1回押してから前に出す
+            self._user32.keybd_event(0x12, 0, 0, 0)
+            self._user32.keybd_event(0x12, 0, 2, 0)
+            if self._user32.IsIconic(hwnd):
+                self._user32.ShowWindow(hwnd, 9)
+            self._user32.SetForegroundWindow(hwnd)
+        except Exception:
+            pass
 
     def keys(self, keys: str):
         self.check_abort()
@@ -262,7 +299,13 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         """達人の画面が一番前に来るまで待つ(Citrix の画面はプログラムから前に出せないことがあるため)。"""
         if self._front_ok():
             return
-        print("達人の画面の上の青い帯(タイトルのところ)をクリックして、一番前に出してください。前に来たら始めます。",
+        for _ in range(2):   # まず自動で前に出してみる
+            self._bring_back()
+            time.sleep(1.0)
+            if self._front_ok():
+                time.sleep(settle)
+                return
+        print("達人の画面の上の青い帯(タイトルのところ)をクリックして、一番前に出してください。前に来たら始めます(続きから)。",
               flush=True)
         end = time.time() + timeout
         while time.time() < end:
