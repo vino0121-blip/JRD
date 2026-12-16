@@ -67,13 +67,14 @@ app:
     - {wait_title: 帳票データのインポート, exact: true, timeout: 60}
     - {wait: 2.0}
     - {keys: "{ENTER}"}                    # 確定
-    # 確定のあと: 確認メッセージ(*ver)が出たら Enter で OK。業務メニューに戻るまで。3回より多く出たら止める【要確認】
-    - {ok_until: 業務メニュー, ok_title: *ver, keys: "{ENTER}", max: 3, timeout: 120}
+    # 確定のあと「インポートが完了しました。」(*ver)に Enter で OK → 業務メニューに戻る(確認済み)。
+    # メッセージが2回以上出たらエラーの可能性があるので止める
+    - {ok_until: 業務メニュー, ok_title: *ver, keys: "{ENTER}", max: 1, timeout: 120}
   # 取り込みのあと業務メニューから決算書まで(カーソルは「データのインポート」にある)
   import_then_kessan: &import_kessan
     - {steps: *import_csv}
     - {wait: 1.0}
-    - {keys: "{LEFT}"}                     # 「データのインポート」から左1回・上1回で「決算書・内訳書の作成」【要確認】
+    - {keys: "{LEFT}"}                     # カーソルは「データのインポート」に残る。左1回・上1回で「決算書・内訳書の作成」
     - {keys: "{UP}"}
     - {keys: "{ENTER}"}
     - {wait_title: 決算書・内訳書の一覧}
