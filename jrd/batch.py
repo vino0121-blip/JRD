@@ -130,6 +130,7 @@ def run_batch(cfg: Config, only_folders: list[str] | None = None, year: int | No
     if new_rows and db.header:
         db.write_new(cfg.out_dir / "事業者情報_新規追加.csv", new_rows)
     return {"フォルダ数": len(lst), "CSV出力": sum(1 for r in lst if r[LIST_HEADER.index("CSV出力")] == "あり"),
-            "要確認": sum(1 for r in lst if r[LIST_HEADER.index("警告")]), "画面入力の対象": len(plan),
+            "要確認": sum(1 for r in lst if r[LIST_HEADER.index("警告")]),
+            "雑費の科目を確認する人": sum(1 for r in lst if "交通費以外の雑費" in r[LIST_HEADER.index("お知らせ")]), "画面入力の対象": len(plan),
             "達人にいて今年依頼のない人": len(only), "翌期繰越する人": len(kuri), "新規の人": len(new_rows),
             "新規物件の資産": len(genka_list)}

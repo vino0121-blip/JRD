@@ -450,6 +450,7 @@ def check_totals(book: Book, it: Irai) -> list[str]:
     ws = book.wf[S1]
     out = []
     sums = {}
+    has_misc = False
     for name, r0, r1 in _sections(ws):
         key = next((s for s in LIST_SECTIONS if name.startswith(s)), None)
         if not key:
@@ -466,6 +467,8 @@ def check_totals(book: Book, it: Irai) -> list[str]:
         for r in range(hr + 1, r1 + 1):
             if r == total_row:
                 continue
+            if key == "【雑費】" and any(not is_blank(ws.cell(r, c).value) for c in range(3, amount_col + 1)):
+                has_misc = True
             v = book.value(S1, f"{get_column_letter(amount_col)}{r}")
             if isinstance(v, (int, float)) and not isinstance(v, bool):
                 s += v
@@ -479,6 +482,9 @@ def check_totals(book: Book, it: Irai) -> list[str]:
     if "【内装・修繕費】" in sums and sums["【内装・修繕費】"] != it.repair_total:
         out.append(f"内装・修繕費: 明細の合計 {sums['【内装・修繕費】']:,} ≠ 依頼書の合計 {it.repair_total:,}")
     it.travel_total = sums.get("【交通費】", 0)
+    if it.is_blue and has_misc:
+        # 交通費以外の雑費は、科目を書いてこないので全部雑費に入れる。科目の分け方は人が確認する(2026-12-16 決定)
+        it.infos.append("【要確認】交通費以外の雑費の明細があります。全部雑費(⑯)に入れました。科目を分けるか確認してください")
     misc = sums.get("【交通費】", 0) + sums.get("【雑費】", 0)
     if misc != it.misc_total:
         out.append(f"交通費・雑費: 明細の合計 {misc:,} ≠ 依頼書の合計 {it.misc_total:,}")

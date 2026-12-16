@@ -39,19 +39,34 @@ class RunResult:
     aborted: str | None = None
 
 
+def _nonzero(v) -> bool:
+    if v is None or (isinstance(v, str) and v.strip() in ("", "0", "-")):
+        return False
+    try:
+        return float(str(v).replace(",", "")) != 0
+    except ValueError:
+        return True
+
+
 def precheck(cfg: Config, form: dict, row: dict, carry: bool) -> list[tuple[dict, object]]:
     """入力値を全部先に解決し、Excel内の計算を確かめる。だめなら DataError(画面には触らない)。"""
     vals = []
     errs = []
     for f in form["fields"]:
-        if "text" in f:   # 科目名など決まった文字(金額があるときだけ)
+        if "text" in f:   # 科目名など決まった文字(金額があるときだけ)。金額がなければ Insert で消す(前年の科目を残さない)
             dep = f.get("only_if")
-            vals.append((f, f["text"] if not dep or row.get(dep) else None))
+            vals.append((f, f["text"] if not dep or _nonzero(row.get(dep)) else CLEAR))
             continue
         try:
-            vals.append((f, resolve(cfg, row, f["from"], "yen", carry, f.get("on_blank"))))
+            v = resolve(cfg, row, f["from"], "yen", carry, f.get("on_blank"))
+            if v is not None and v not in (KEEP, CLEAR) and not _nonzero(v):
+                v = CLEAR   # 0円は打たずに消す(前年の金額を残さない)
+            vals.append((f, v))
         except DataError as e:
             errs.append(str(e))
+    # 科目名を消す行は、金額も消す(科目のない金額を残さない)
+    cleared = {f.get("only_if") for f, v in vals if "text" in f and v == CLEAR}
+    vals = [(f, CLEAR if f.get("from") in cleared and v in (None, KEEP) else v) for f, v in vals]
     cs = form.get("check_sum")
     if cs and not errs:
         try:

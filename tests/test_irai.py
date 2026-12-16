@@ -48,6 +48,7 @@ def test_values_match(one):
     assert k["借入金利子"] == exp["interest"]
     # 青色: 交通費(1,200)は旅費交通費に分ける
     assert k["修繕費"] == exp["repair"] and k["交通費・雑費"] == exp["misc"] - 1_200 and k["旅費交通費"] == 1_200
+    assert any("交通費以外の雑費" in x for x in it.infos)   # 雑費(書籍)の明細あり → 要確認
     assert k["土地等を取得するための負債の利子"] == round(exp["interest"] * 0.3)
     assert it.is_blue and len(it.bukken) == 2 and len(it.family) == 2 and len(it.donations) == 1
 
@@ -278,7 +279,9 @@ def test_input_blank_keeps_previous(cfg):
     run(cfg, d, RunOptions(only={"5000000001"}))
     assert "TYPE 33000" not in d.log
     page1 = d.log[:d.log.index("KEYS {F5}")]
-    assert page1.count("KEYS {INSERT}") == 9  # 空欄(修繕費)と金額のない科目名の欄は飛ばす
+    # 1ページ目の15欄のうち、空欄の修繕費と⑰その他の経費だけ飛ばす(前年の値を残す)。
+    # 科目名は金額がなくても Insert で消し、その行の金額も消す(前年の科目・金額を残さない)
+    assert page1.count("KEYS {INSERT}") == 13
 
 
 def test_input_total_mismatch_stops(cfg):
