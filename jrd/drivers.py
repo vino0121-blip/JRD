@@ -105,6 +105,17 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         self.key_pause = key_pause
         self.step_pause = step_pause   # 1回キーを送るごとの待ち(速すぎると Citrix で取りこぼすため)
         self._desktop = Desktop(backend="uia")
+        # 動きの記録(どこで止まったか調べる用)。打った文字そのものは書かない
+        self._logf = open(Path(stop_file).parent / "input_log.txt", "a", encoding="utf-8")
+        self._app_pid = None
+        self._pid_tried = 0.0
+
+    def _log(self, what: str):
+        try:
+            self._logf.write(f"{time.strftime('%H:%M:%S')} {what}  [前面: '{self._raw_title()}']\n")
+            self._logf.flush()
+        except Exception:
+            pass
 
     def _raw_title(self) -> str:
         hwnd = self._user32.GetForegroundWindow()
@@ -122,7 +133,8 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         return pid.value
 
     def _same_process_as_app(self) -> bool:
-        if not getattr(self, "_app_pid", None):
+        if not self._app_pid and time.time() - self._pid_tried > 5:   # 探すのは遅いので5秒に1回まで
+            self._pid_tried = time.time()
             try:
                 win = self._find_window()
                 self._app_pid = win.process_id() if win is not None else None
@@ -149,16 +161,19 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         end = time.time() + 3   # 画面が切り替わる途中は一瞬ほかの画面になることがあるので、少し待つ
         while not self._front_ok():
             if time.time() > end:
+                self._log("止めた(前面が達人ではない)")
                 raise Abort(f"前面のウィンドウが達人ではない: '{self._raw_title()}'")
             time.sleep(0.2)
 
     def keys(self, keys: str):
         self.check_abort()
+        self._log(f"キー {keys}")
         self._keyboard.send_keys(keys, pause=self.key_pause)
         time.sleep(self.step_pause)
 
     def type(self, text: str):
         self.check_abort()
+        self._log(f"文字 {len(text)}文字")
         self._keyboard.send_keys(escape_keys(text), with_spaces=True, pause=self.key_pause)
         time.sleep(self.step_pause)
 
@@ -187,6 +202,7 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
             time.sleep(0.2)
             if self.stop_file.exists():
                 raise Abort("STOP ファイルがあるため停止")
+        self._log(f"止めた(「{part}」が出ない)")
         raise Abort(f"「{'」か「'.join(parts)}」の画面が出ません(いまの画面: '{self._foreground_title()}')")
 
     def title_is(self, title: str) -> bool:
