@@ -89,6 +89,10 @@ class DryRunDriver:
     def wait_stable(self, title: str, seconds: float = 3, timeout: float = 120, blockers=()):
         self.log.append(f"WAIT_STABLE {title}")
 
+    def is_shown(self, title: str) -> bool:
+        self.log.append(f"IS_SHOWN {title}")
+        return False
+
     def split_pdf(self, src: Path, names: list[Path], delete_src: bool = False):
         self.log.append(f"SPLIT_PDF {src.name} -> {', '.join(n.name for n in names)}")
 
@@ -99,6 +103,14 @@ class DryRunDriver:
         """達人を開いて前面に出す(練習運転では記録だけ)。開いたとき True。"""
         self.log.append("LAUNCH 所得税の達人")
         return True
+
+
+def client_path(p) -> str:
+    """手元のフォルダを、Citrix(達人)側から見た名前にする。C:\\Users\\... → \\\\Client\\C$\\Users\\..."""
+    s = str(p).replace("/", "\\")
+    if len(s) >= 2 and s[1] == ":":
+        return "\\\\Client\\" + s[0].upper() + "$" + s[2:]
+    return s
 
 
 def strip_remote(title: str) -> str:
@@ -226,6 +238,19 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         self._user32.GetWindowTextW(hwnd, buf, n + 1)
         return buf.value
 
+    def _find_hwnd_containing(self, part: str):
+        """見えている画面のうち、名前に part を含むもの。"""
+        found = []
+        proto = self._ctypes.WINFUNCTYPE(self._ctypes.c_bool, self._ctypes.wintypes.HWND, self._ctypes.wintypes.LPARAM)
+
+        def cb(hwnd, _):
+            if self._user32.IsWindowVisible(hwnd) and part in self._title_of(hwnd):
+                found.append(hwnd)
+                return False
+            return True
+        self._user32.EnumWindows(proto(cb), 0)
+        return found[0] if found else None
+
     def _find_hwnd_by_title(self, titles: list[str]):
         """見えている画面のうち、名前(「 - \\リモート」を除く)がちょうど titles のどれかのもの。"""
         found = []
@@ -351,6 +376,11 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
                 raise Abort("STOP ファイルがあるため停止")
         self._log(f"止めた(「{part}」が出ない)")
         raise Abort(f"「{'」か「'.join(parts)}」の画面が出ません(いまの画面: '{self._foreground_title()}')")
+
+    def is_shown(self, title: str) -> bool:
+        """その名前(ちょうど)の画面が、前でも後ろでも見えているか。"""
+        time.sleep(0.5)
+        return self._foreground_title().strip() == title or bool(self._find_hwnd_by_title([title]))
 
     def wait_stable(self, title: str, seconds: float = 3, timeout: float = 120, blockers=()):
         """前面がちょうど title の画面で、その上に何も出ていない(blockers の名前の画面がどこにも見えていない)
@@ -511,57 +541,60 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         end = time.time() + timeout
         dlg = None
         from pywinauto import Desktop
-        edit = None
-        while edit is None:
-            # 保存画面が見えていて、ファイル名の欄ができあがるまで、何もしない(早すぎると別の画面にキーが行く)
+        hwnd, seen_log = None, 0.0
+        while hwnd is None:
+            # 保存画面が見えるまで、何もしない(早すぎると別の画面にキーが行く)
             if self.stop_file.exists():
                 raise Abort("STOP ファイルがあるため停止")
             if time.time() > end:
                 raise Abort(f"PDFの保存画面(「{dialog_title}」)が出ません(いまの画面: '{self._raw_title()}')")
-            try:
-                for w in Desktop(backend="uia").windows():
-                    t = w.window_text() or ""
-                    if dialog_title in t and "リモート" not in t and w.is_visible():
-                        e = w.child_window(auto_id="1001", control_type="Edit")
-                        if e.exists(timeout=0) and e.is_visible() and e.is_enabled():
-                            dlg, edit = w, e
-                        break
-            except Exception:
-                pass
-            if edit is None:
+            hwnd = self._find_hwnd_containing(dialog_title)
+            if hwnd is None:
+                if time.time() > seen_log:
+                    seen_log = time.time() + 10
+                    self._log(f"PDF保存画面がまだ見えない(いまの画面: '{self._raw_title()}')")
                 time.sleep(0.5)
-        self._log(f"PDF保存画面が出た: '{dlg.window_text()}'")
+        title = self._title_of(hwnd)
+        remote = strip_remote(title) != title      # Citrix 側に出た保存画面か
+        self._log(f"PDF保存画面が出た: '{title}'")
         time.sleep(1.5)                       # 出た直後は中身の準備ができていないことがあるので待つ
-        for _ in range(5):                    # 保存画面を前に出す(前に出たのを確かめるまで)
-            try:
-                dlg.set_focus()
-            except Exception:
-                pass
-            time.sleep(0.5)
-            if dialog_title in self._raw_title():
+        for _ in range(10):                   # 保存画面を前に出す(前に出たのを確かめるまで)
+            if self._user32.GetForegroundWindow() == hwnd:
                 break
+            self._activate(hwnd)
         else:
             raise Abort(f"PDFの保存画面を前に出せません(いまの画面: '{self._raw_title()}')")
+        time.sleep(0.5)
+        name = client_path(path) if remote else str(path)
         done = False
-        try:   # ファイル名の欄(auto_id 1001)に直接入れて、入ったのを確かめてから保存ボタン(auto_id 1)を押す
-            edit.set_edit_text(str(path))
-            time.sleep(0.5)
-            if edit.window_text() != str(path):
-                raise RuntimeError("ファイル名が入っていない")
-            dlg.child_window(auto_id="1", control_type="Button").click()
-            done = True
-            self._log("PDF: ファイル名の欄に入れて保存を押した")
-        except Exception as e:
-            self._log(f"PDF: 欄に直接入れられない({type(e).__name__})のでキーで入れる")
-        if not done:   # Alt+N でファイル名の欄へ(保存画面が前にあるときだけ)
-            if dialog_title not in self._raw_title():
+        if not remote:
+            try:   # ファイル名の欄(auto_id 1001)に直接入れて、入ったのを確かめてから保存ボタン(auto_id 1)を押す
+                dlg = Desktop(backend="uia").window(handle=hwnd)
+                edit = dlg.child_window(auto_id="1001", control_type="Edit")
+                edit.set_edit_text(name)
+                time.sleep(0.5)
+                if edit.window_text() != name:
+                    raise RuntimeError("ファイル名が入っていない")
+                dlg.child_window(auto_id="1", control_type="Button").click()
+                done = True
+                self._log("PDF: ファイル名の欄に入れて保存を押した")
+            except Exception as e:
+                self._log(f"PDF: 欄に直接入れられない({type(e).__name__})のでキーで入れる")
+        if not done:   # Alt+N でファイル名の欄へ → 全部選んで貼り付け → Enter(保存画面が前にあるときだけ)
+            if self._user32.GetForegroundWindow() != hwnd:
+                self._activate(hwnd)
+            if self._user32.GetForegroundWindow() != hwnd:
                 raise Abort(f"PDFの保存画面が前にないので止めました(いまの画面: '{self._raw_title()}')")
             self._keyboard.send_keys("%n", pause=self.key_pause)
-            time.sleep(0.3)
-            self._keyboard.send_keys("^a", pause=self.key_pause)
-            self._keyboard.send_keys(escape_keys(str(path)), with_spaces=True, pause=self.key_pause)
             time.sleep(0.5)
+            self._keyboard.send_keys("^a", pause=self.key_pause)
+            time.sleep(0.2)
+            self._set_clipboard(name)
+            time.sleep(0.3)
+            self._keyboard.send_keys("^v", pause=self.key_pause)
+            time.sleep(1.0)
             self._keyboard.send_keys("{ENTER}", pause=self.key_pause)
+            self._log("PDF: キーでファイル名を入れて Enter")
         last = -1
         while time.time() < end:              # ファイルができて、大きさが止まるまで
             time.sleep(1)

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .common import CLEAR, KEEP, Config, DataError, read_csv_auto, resolve, to_yen
 from .irai import read_irai
-from .drivers import Abort
+from .drivers import Abort, client_path
 from .progress import Progress
 
 
@@ -128,7 +128,7 @@ def run_steps(driver, steps: list[dict], ctx: dict):
         elif "wait_gone" in s:
             # その名前の画面(確認メッセージなど)が前から消えるまで待つ
             end = time.time() + float(s.get("timeout", 20))
-            while driver.title_is(s["wait_gone"]):
+            while driver.is_shown(s["wait_gone"]):
                 if time.time() > end:
                     raise Abort(f"「{s['wait_gone']}」のメッセージが閉じないので止めました")
         elif "ok_until" in s:
@@ -156,7 +156,7 @@ def run_steps(driver, steps: list[dict], ctx: dict):
         elif "save_pdf" in s:          # PDFの保存画面にファイル名を入れて保存
             if not ctx.get("pdf_dir"):
                 raise Abort("PDFの置き場所(提出用フォルダ)が決まっていません")
-            driver.save_pdf(Path(ctx["pdf_dir"]) / s["save_pdf"].format(**ctx), s.get("dialog_title", "名前を付けて保存"))
+            driver.save_pdf(Path(ctx["pdf_dir"]) / s["save_pdf"].format(**ctx), s.get("dialog_title", "印刷結果を名前を付けて保存"))
         elif "wait_stable" in s:       # その画面が前にあって、上に何も出ていない状態が続くまで待つ
             driver.wait_stable(s["wait_stable"], float(s.get("seconds", 3)), float(s.get("timeout", 120)),
                                s.get("blockers", []))
@@ -183,14 +183,6 @@ def run_steps(driver, steps: list[dict], ctx: dict):
                     raise Abort(s["abort"].format(**ctx))
         else:
             raise ValueError(f"不明な操作: {s}")
-
-
-def client_path(p: Path) -> str:
-    """手元のフォルダを、Citrix(達人)側から見た名前にする。C:\\Users\\... → \\\\Client\\C$\\Users\\..."""
-    s = str(p).replace("/", "\\")
-    if len(s) >= 2 and s[1] == ":":
-        return "\\\\Client\\" + s[0].upper() + "$" + s[2:]
-    return s
 
 
 def import_dir_of(cfg: Config, pid: str) -> str:
