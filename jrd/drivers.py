@@ -106,12 +106,21 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         self.step_pause = step_pause   # 1回キーを送るごとの待ち(速すぎると Citrix で取りこぼすため)
         self._desktop = Desktop(backend="uia")
 
-    def _foreground_title(self) -> str:
+    def _raw_title(self) -> str:
         hwnd = self._user32.GetForegroundWindow()
         n = self._user32.GetWindowTextLengthW(hwnd)
         buf = self._ctypes.create_unicode_buffer(n + 1)
         self._user32.GetWindowTextW(hwnd, buf, n + 1)
-        return strip_remote(buf.value)
+        return buf.value
+
+    def _foreground_title(self) -> str:
+        return strip_remote(self._raw_title())
+
+    def _front_ok(self) -> bool:
+        """前面が達人の画面か。名前が一覧にあるか、Citrix の画面(名前の後ろに「 - \\リモート」)なら達人とみなす
+        (Citrix で動いているのは達人だけ。手元の Excel やブラウザには付かない)。"""
+        raw = self._raw_title()
+        return bool(self.title_re.match(strip_remote(raw))) or strip_remote(raw) != raw
 
     def check_abort(self):
         if self.stop_file.exists():
@@ -120,9 +129,11 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         self._user32.GetCursorPos(self._ctypes.byref(pt))
         if pt.x <= 2 and pt.y <= 2:
             raise Abort("マウスが左上隅にあるため停止")
-        title = self._foreground_title()
-        if not self.title_re.match(title):
-            raise Abort(f"前面のウィンドウが達人ではない: '{title}'")
+        end = time.time() + 3   # 画面が切り替わる途中は一瞬ほかの画面になることがあるので、少し待つ
+        while not self._front_ok():
+            if time.time() > end:
+                raise Abort(f"前面のウィンドウが達人ではない: '{self._raw_title()}'")
+            time.sleep(0.2)
 
     def keys(self, keys: str):
         self.check_abort()
@@ -216,7 +227,7 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
 
     def wait_front(self, timeout: float = 600, settle: float = 2.0):
         """達人の画面が一番前に来るまで待つ(Citrix の画面はプログラムから前に出せないことがあるため)。"""
-        if self.title_re.match(self._foreground_title()):
+        if self._front_ok():
             return
         print("達人の画面の上の青い帯(タイトルのところ)をクリックして、一番前に出してください。前に来たら始めます。",
               flush=True)
@@ -225,7 +236,7 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
             if self.stop_file.exists():
                 raise Abort("STOP ファイルがあるため停止")
             time.sleep(0.5)
-            if self.title_re.match(self._foreground_title()):
+            if self._front_ok():
                 time.sleep(settle)
                 return
         raise Abort("達人の画面が一番前に来ないので止めました")
