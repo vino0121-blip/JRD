@@ -256,6 +256,10 @@ def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, nam
         steps = (form.get("print") or {}).get(kind)   # 依頼の種類ごとの印刷手順(なければ印刷しない)
         if steps:
             run_steps(driver, steps, {**ctx, "pdf_dir": pdf_dir})
+        # データを閉じる(ステータスを付けて保存)。依頼の種類でステータスが違う
+        close = (app.get("close_data") or {}).get(kind)
+        if close:
+            run_steps(driver, close, ctx)
     return status if not opts.skip_save else "entered_not_saved"
 
 
