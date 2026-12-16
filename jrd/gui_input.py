@@ -70,7 +70,8 @@ def precheck(cfg: Config, form: dict, row: dict, carry: bool) -> list[tuple[dict
 def run_steps(driver, steps: list[dict], ctx: dict):
     for s in steps or []:
         if "keys" in s:
-            driver.keys(s["keys"])
+            for _ in range(int(s.get("repeat", 1))):   # repeat: 同じキーを1回ずつ間をあけて押す
+                driver.keys(s["keys"])
         elif "type" in s:
             driver.type(s["type"].format(**ctx))
         elif "wait" in s:
@@ -112,7 +113,7 @@ def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, nam
     run_steps(driver, form.get("goto_form"), ctx)
     for f, v in vals:
         for _ in range(int(f.get("tabs_before", 1))):
-            driver.keys("{TAB}")
+            driver.keys(app.get("next_key", "{TAB}"))   # 次の欄へ(達人の決算書は Enter)
         if v is None or v == KEEP:
             continue  # 何も押さない=画面の値をそのまま残す
         driver.keys(app["select_existing_keys"])
@@ -186,7 +187,7 @@ def input_tables(cfg: Config, driver, tables, ctx: dict):
             for j, col in enumerate(t["columns"]):
                 n = t.get("row_tabs", 1) if (i > 0 and j == 0) else col.get("tabs_before", 1)
                 for _ in range(int(n)):
-                    driver.keys("{TAB}")
+                    driver.keys(t.get("next_key", app.get("next_key", "{TAB}")))
                 driver.keys(app["select_existing_keys"])
                 v = fmt_cell(data.get(col["from"]), col) if data else ""
                 if v:

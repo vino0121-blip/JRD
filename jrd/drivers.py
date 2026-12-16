@@ -90,7 +90,7 @@ def strip_remote(title: str) -> str:
 
 class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
     def __init__(self, window_title_re: str, stop_file: Path, key_pause: float = 0.02,
-                 app_title_re: str = "^所得税の達人.*"):
+                 app_title_re: str = "^所得税の達人.*", step_pause: float = 0.3):
         import ctypes
         import ctypes.wintypes
         dpi_aware()
@@ -103,6 +103,7 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         self.app_re = re.compile(app_title_re)
         self.stop_file = stop_file
         self.key_pause = key_pause
+        self.step_pause = step_pause   # 1回キーを送るごとの待ち(速すぎると Citrix で取りこぼすため)
         self._desktop = Desktop(backend="uia")
 
     def _foreground_title(self) -> str:
@@ -126,10 +127,12 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
     def keys(self, keys: str):
         self.check_abort()
         self._keyboard.send_keys(keys, pause=self.key_pause)
+        time.sleep(self.step_pause)
 
     def type(self, text: str):
         self.check_abort()
         self._keyboard.send_keys(escape_keys(text), with_spaces=True, pause=self.key_pause)
+        time.sleep(self.step_pause)
 
     def wait(self, sec: float):
         end = time.time() + sec

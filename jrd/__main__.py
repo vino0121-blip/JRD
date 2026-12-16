@@ -99,7 +99,9 @@ def run_input(cfg: Config, a) -> int:
             print("画面入力は所得税の達人が入った Windows PC でのみ実行できます(--dry-run は可)", file=sys.stderr)
             return 2
         app = cfg.kessan["app"]
-        driver = WindowsDriver(app["window_title_re"], stop, app_title_re=app.get("app_title_re", "^所得税の達人.*"))
+        driver = WindowsDriver(app["window_title_re"], stop, key_pause=float(app.get("key_pause", 0.05)),
+                               app_title_re=app.get("app_title_re", "^所得税の達人.*"),
+                               step_pause=float(app.get("step_pause", 0.3)))
         print(f"{a.start_delay}秒後に開始します。達人の画面が一番前に来たら入力を始めます。"
               "止めるときはマウスを画面の左上隅へ。")
         time.sleep(a.start_delay)
