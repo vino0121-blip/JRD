@@ -242,7 +242,7 @@ shushi:                   # 収支内訳書(不動産所得用)
         - from: 支払日
           move: ["{ENTER}"]
           date: "{y}.{m}.{d}"      # (この形は使わない。下の date_steps で入れる)
-          date_steps:              # スペースで「年月日」の画面 → 下2回・Enterで令和 → 年 Enter 月 Enter 日 → 確定
+          date_steps:              # スペースで「年月日」の画面 → 下2回・Enterで令和 → 年 Enter 月 Enter 日 Enter
             - {keys: " "}
             - {wait_title: 年月日}
             - {keys: "{DOWN}", repeat: 2}
@@ -252,7 +252,7 @@ shushi:                   # 収支内訳書(不動産所得用)
             - {type: "{m}"}
             - {keys: "{ENTER}"}
             - {type: "{d}"}
-            - {keys: "^{ENTER}"}   # 確定(Ctrl+Enter)【要確認: Enterだけで閉じるならそれでもよい】
+            - {keys: "{ENTER}"}    # 日のあとは Enter だけで確定して閉じる
             - {wait: 0.5}
         - {from: 金額,   move: ["{ENTER}"]}
         - {from: 算入額, move: ["{ENTER}"]}
