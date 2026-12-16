@@ -233,15 +233,17 @@ shushi:                   # 収支内訳書(不動産所得用)
         - {keys: "{UP}"}
         - {keys: "{ENTER}"}
         - {keys: "{DOWN}", repeat: 2}
-        - {stop: "{id}: 修繕費の内訳の1行目に来たはずなので止めます(位置の確認用)。表の中の移り方が決まったらこの行を消す"}
       max_rows: 3
-      row_tabs: 1
+      # 1行の中は Enter で 支払先(上段→下段) → 工事名(上段→下段) → 支払年月日(上) → 支払金額(下) → 必要経費算入額。
+      # 上段に入れたら Enter で下段へ移り、下段も Insert で消す。
       columns:
-        - {from: 支払先, tabs_before: 1}
-        - {from: 工事名, tabs_before: 1}
-        - {from: 支払日, tabs_before: 1, date: "{y:02d}{m:02d}{d:02d}"}   # 【要確認】日付の打ち方
-        - {from: 金額,   tabs_before: 1}
-        - {from: 算入額, tabs_before: 1}
+        - {from: 支払先, move: [], after: ["{ENTER}", "{INSERT}"]}
+        - {from: 工事名, move: ["{ENTER}"], after: ["{ENTER}", "{INSERT}"]}
+        - {from: 支払日, move: ["{ENTER}"], date: "{y:02d}{m:02d}{d:02d}"}   # 【要確認】日付の打ち方(今は 令和の年2けた・月・日)
+        - {from: 金額,   move: ["{ENTER}"]}
+        - {from: 算入額, move: ["{ENTER}"]}
+      next_row:                 # 必要経費算入額から Enter 1回で次の行の支払先(上段)へ
+        - {keys: "{ENTER}"}
   total:
     excel: 賃貸料
     control: null

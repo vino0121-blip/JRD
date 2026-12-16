@@ -340,9 +340,9 @@ def test_input_white_tables(cfg):
     run(cfg, d, RunOptions(only={"5000000002"}))   # 白色・新規
     assert "TYPE 架空銀行" in d.log and "TYPE 架空工務店" in d.log
     # どの欄も入力の前に Insert で消す。支払先は下段も Insert で消す。
-    # 借入金 2行 × (4欄 + 下段1) = 10、修繕費 3行 × 5欄 = 15
+    # 借入金 2行 × (4欄 + 下段1) = 10、修繕費 3行 × (5欄 + 下段2) = 21
     tables = d.log[d.log.index("KEYS {F5}"):]
-    assert tables.count("KEYS {INSERT}") == 10 + 15
+    assert tables.count("KEYS {INSERT}") == 10 + 21
     assert "KEYS {DEL}" not in d.log
 
 
