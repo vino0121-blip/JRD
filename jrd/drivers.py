@@ -146,15 +146,17 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
         """前面の画面の名前が part になるまで待つ(Citrixは表示が遅れることがあるため)。
         exact: 名前がちょうど part のときだけ(本体「… for Cube」と確認メッセージを見分ける)。"""
         end = time.time() + timeout
+        parts = part if isinstance(part, list) else [part]   # 並べたときは、どれかがちょうど出るまで
+        exact = exact or isinstance(part, list)
         while time.time() < end:
             t = self._foreground_title().strip()
-            if (t == part) if exact else (part in t):
+            if any((t == p) if exact else (p in t) for p in parts):
                 time.sleep(0.3)
                 return
             time.sleep(0.2)
             if self.stop_file.exists():
                 raise Abort("STOP ファイルがあるため停止")
-        raise Abort(f"「{part}」の画面が出ません(いまの画面: '{self._foreground_title()}')")
+        raise Abort(f"「{'」か「'.join(parts)}」の画面が出ません(いまの画面: '{self._foreground_title()}')")
 
     def title_is(self, title: str) -> bool:
         """前面の画面の名前がちょうど title か(本体の「… for Cube」と確認メッセージを見分けるため完全一致)。"""
