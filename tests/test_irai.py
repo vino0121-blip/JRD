@@ -647,10 +647,11 @@ def test_input_prints_pdf_by_kind(cfg):
     assert any("確定申告【提出用】/架空 太郎1/申告書.pdf" in x for x in dr1.log)
     # 印刷のあと、ファイル → データを閉じる → ステータスは 作成完了(印刷済)= 一番下 / 作成完了 = 一番下から上2回 → はい
     tail = dr1.log[dr1.log.index("KEYS c"):]
-    seg = tail[tail.index("KEYS {END}"):tail.index("KEYS %y")]
-    assert "KEYS {UP}" not in seg and "KEYS {DOWN}" not in seg
+    seg = tail[tail.index("KEYS {END}"):tail.index("IF_TITLE 所得税の達人(令和07年分版)")]
+    assert "KEYS {UP}" not in seg and "KEYS {DOWN}" not in seg and "KEYS {ENTER}" in seg
+    assert tail[tail.index("KEYS {END}") - 2] == "KEYS {DOWN}"          # 下1回で一覧を開いてから
     tail2 = dr.log[dr.log.index("KEYS c"):]
-    assert tail2[tail2.index("KEYS {END}"):tail2.index("KEYS %y")].count("KEYS {UP}") == 2
+    assert tail2[tail2.index("KEYS {END}"):tail2.index("KEYS {ENTER}")].count("KEYS {UP}") == 2
     dr2 = DryRunDriver()
     run(cfg, dr2, RunOptions(only={"5000000002"}, skip_save=True, retry={"5000000002"}, progress_file="p2.jsonl"))
     assert not any(x.startswith("SAVE_PDF") for x in dr2.log)
