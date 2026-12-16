@@ -67,9 +67,15 @@ app:
     - {wait_title: 帳票データのインポート, exact: true, timeout: 60}
     - {wait: 2.0}
     - {keys: "{ENTER}"}                    # 確定
-    # 確定のあと「インポートが完了しました。」(*ver)に Enter で OK → 業務メニューに戻る(確認済み)。
-    # メッセージが2回以上出たらエラーの可能性があるので止める
-    - {ok_until: 業務メニュー, ok_title: *ver, keys: "{ENTER}", max: 1, timeout: 120}
+    - {wait_title: *ver, exact: true, timeout: 20}   # 「インポート処理を開始します。よろしいですか？」
+    - {click_title: true}                  # キーが届くように
+    - {keys: "{ENTER}"}                    # OK
+    - {wait_gone: *ver, timeout: 20}       # メッセージが消えるまで(同じ名前の完了メッセージと取り違えないため)
+    - {wait_title: *ver, exact: true, timeout: 300}  # 取り込み中は待つ →「インポートが完了しました。」
+    - {wait: 0.5}
+    - {click_title: true}
+    - {keys: "{ENTER}"}                    # OK → 業務メニューに戻る(カーソルは「データのインポート」のまま)
+    - {wait_gone: *ver, timeout: 20}
   # 取り込みのあと業務メニューから決算書まで(カーソルは「データのインポート」にある)
   import_then_kessan: &import_kessan
     - {steps: *import_csv}

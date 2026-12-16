@@ -125,6 +125,12 @@ def run_steps(driver, steps: list[dict], ctx: dict):
         if "keys" in s:
             for _ in range(int(s.get("repeat", 1))):   # repeat: 同じキーを1回ずつ間をあけて押す
                 driver.keys(s["keys"])
+        elif "wait_gone" in s:
+            # その名前の画面(確認メッセージなど)が前から消えるまで待つ
+            end = time.time() + float(s.get("timeout", 20))
+            while driver.title_is(s["wait_gone"]):
+                if time.time() > end:
+                    raise Abort(f"{ctx.get('id')}: 「{s['wait_gone']}」の画面が消えないので止めました")
         elif "ok_until" in s:
             # 確認メッセージ(ok_title)が出たら keys で閉じる。ok_until の画面に戻ったら終わり
             n = 0
