@@ -15,7 +15,7 @@ from .common import Config, norm_name, read_csv_auto, write_csv
 from .irai import _s, find_irai_files, irai_year, pick_by_year, read_irai
 from .genka import LIST_HEADER as GENKA_HEADER, plan_assets
 from .jigyosha import Jigyosha
-from .tatsujin import write_all
+from .tatsujin import basic_blanks, write_all
 
 LIST_HEADER = ["フォルダ", "ファイル", "事業者コード", "コードの決め方", "氏名", "青白", "繰越有無", "物件数",
                "賃貸料", "礼金・更新料", "租税公課", "損害保険料", "修繕費", "借入金利子", "管理費", "交通費・雑費", "旅費交通費", "土地等の負債の利子",
@@ -100,7 +100,9 @@ def run_batch(cfg: Config, only_folders: list[str] | None = None, year: int | No
         wrote = "なし"
         if not warns and code:
             try:
-                write_all(it, code, out_import)
+                write_all(it, code, out_import, db.by_code.get(code))
+                if (bl := basic_blanks(it, db.by_code.get(code))):
+                    m.infos.append("【要確認】基本情報で空の項目: " + "・".join(bl) + "(取り込むと達人の値が消える可能性)")
                 wrote = "あり"
                 if carry == "なし":
                     new_rows.append(db.new_row(it, code))
@@ -109,7 +111,7 @@ def run_batch(cfg: Config, only_folders: list[str] | None = None, year: int | No
         elif not code:
             warns.append("事業者コードが決まらないためCSVを出していない")
         if gcfg:
-            _, report = plan_assets(it, gcfg)
+            _, report = plan_assets(it, gcfg, new_person=(carry == "なし"))
             genka_list.extend(report)
         lst.append([folder, path.name, code, m.how, it.name, "青色" if it.is_blue else "白色", carry, len(it.bukken),
                     k["賃貸料"], k["礼金・権利金・更新料"], k["租税公課"], k["損害保険料"], k["修繕費"],

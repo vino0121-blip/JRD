@@ -90,9 +90,30 @@ def write_file(path: Path, code: str, name: str, data_name: str, header: list[st
 
 # ---------------------------------------------------------------- 各データ
 
-def basic_rows(it: Irai) -> list[list[str]]:
+def _db_basic(r: dict | None) -> dict[str, str]:
+    """達人の事業者情報(data/事業者情報.csv)から、基本情報CSVと同じ名前の項目を作る(依頼書が空欄のときに使う)。"""
+    if not r:
+        return {}
+    g = lambda k: _s(r.get(k))
+    z = "-".join(x for x in (g("事業者郵便番号1"), g("事業者郵便番号2")) if x)
+    tel = "-".join(x for x in (g("事業者電話番号1"), g("事業者電話番号2"), g("事業者電話番号3")) if x)
+    birth = g("事業者生年月日")
+    if re.fullmatch(r"\d{8}", birth):
+        birth = wareki(int(birth))
+    return {"提出税務署": g("事業者個人所轄税務署"), "生年月日": birth, "職業": g("事業者職業"), "郵便番号": z,
+            "住所_上段": g("事業者所在地"), "電話番号_住所": tel, "メールアドレス": g("事業者メールアドレス"),
+            "利用者識別番号": re.sub(r"\D", "", g("個人利用者識別番号"))}
+
+
+# 基本情報CSVに必ず入れたい項目(取り込むと基本情報が全部入れ直しになるので、空だと達人の値が消える)
+BASIC_NEED = ["青白区分", "性別", "提出税務署", "生年月日", "職業", "郵便番号", "住所_上段", "電話番号_住所"]
+
+
+def basic_rows(it: Irai, db_row: dict | None = None) -> list[list[str]]:
     b = it.basic
     kv: list[tuple[str, str]] = [("青白区分", "青色" if it.is_blue else "白色")]
+    sex = unicodedata.normalize("NFKC", _s(b.get("性別")))
+    kv.append(("性別", "女" if sex.startswith("女") else "男"))   # 依頼書が空欄なら男
     zip_, addr = _split_zip(_s(b.get("現住所（郵便番号からご入力ください。）")))
     kv += [("提出税務署", _s(b.get("提出先の税務署"))), ("生年月日", wareki(b.get("生年月日（和暦）"))),
            ("職業", _s(b.get("職業"))), ("郵便番号", zip_), ("住所_上段", addr),
@@ -107,7 +128,18 @@ def basic_rows(it: Irai) -> list[list[str]]:
            ("預金種類区分", _s(r.get("預金種類"))), ("口座番号", _s(r.get("口座番号")))]
     if it.etax_id:
         kv.append(("利用者識別番号", re.sub(r"\D", "", it.etax_id)))
+    # 依頼書が空欄の項目は、達人の事業者情報の値を入れる(取り込みで消えないように)
+    old = _db_basic(db_row)
+    have = {k for k, v in kv if v}
+    kv = [(k, v or old.get(k, "")) for k, v in kv]
+    kv += [(k, v) for k, v in old.items() if v and k not in have and k not in dict(kv)]
     return [[k, v] for k, v in kv if v]
+
+
+def basic_blanks(it: Irai, db_row: dict | None = None) -> list[str]:
+    """基本情報CSVで空になる、必ず入れたい項目。"""
+    got = {k for k, _ in basic_rows(it, db_row)}
+    return [k for k in BASIC_NEED if k not in got]
 
 
 def _split_zip(s: str) -> tuple[str, str]:
@@ -205,11 +237,11 @@ def donation_rows(it: Irai) -> list[list[str]]:
     return rows
 
 
-def write_all(it: Irai, code: str, out_dir: Path) -> list[Path]:
+def write_all(it: Irai, code: str, out_dir: Path, db_row: dict | None = None) -> list[Path]:
     """1人分のCSVをまとめて書く。中身のない種類はファイルを作らない。"""
     name = it.name
     d = out_dir / f"{code or 'コード未定'}_{it.folder}"
-    files = [write_file(d / f"{code}_{BASIC}.CSV", code, name, BASIC, None, basic_rows(it))]
+    files = [write_file(d / f"{code}_{BASIC}.CSV", code, name, BASIC, None, basic_rows(it, db_row))]
     for data_name, header, rows in [
         (RENT_BLUE if it.is_blue else RENT_WHITE, RENT_COLS, rent_rows(it)),
         (FAMILY, FAMILY_COLS, family_rows(it)),

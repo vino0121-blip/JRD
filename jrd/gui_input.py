@@ -142,9 +142,10 @@ def run_steps(driver, steps: list[dict], ctx: dict):
                 if n > int(s.get("max", 3)):
                     raise Abort(f"確認メッセージが{n}回出たので止めました(エラーの可能性)。画面を見てください")
                 driver.keys(s["keys"])
+                driver.wait(2.0)   # 閉じたメッセージを次のメッセージと取り違えないように
         elif "type" in s:
             text = s["type"].format(**ctx)
-            if "{import_dir}" in s["type"] and not ctx.get("import_dir"):
+            if ("{import_dir}" in s["type"] or "{basic_file}" in s["type"]) and not ctx.get("import_dir"):
                 raise Abort(f"{ctx.get('id')}: 取り込み用のフォルダ(out/import/{ctx.get('id')}_…)がありません。先に batch を動かしてください")
             driver.type(text)
         elif "stop" in s:              # ここで止める(まだ操作が決まっていないところ)
@@ -198,6 +199,7 @@ def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, nam
     app = cfg.kessan["app"]
     ctx = {"id": pid, "name": name.replace("\u3000", "").replace(" ", ""),
            "import_dir": import_dir_of(cfg, pid)}
+    ctx["basic_file"] = f"{ctx['import_dir']}\\{pid}_基本情報.CSV" if ctx["import_dir"] else ""
     run_steps(driver, form["open_existing"] if carry else form["create_new"], ctx)
     if form.get("tables_first"):
         # 内訳の表(借入金利子・修繕費)を先に入れて、1ページ目の⑨借入金利子・修繕費を先に決める

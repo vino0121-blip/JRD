@@ -426,10 +426,13 @@ def test_genka_list_in_batch(cfg):
     _new_bukken(p, W15=300_000)
     cfg.settings["genka"]["target_year"] = 2025       # 架空の依頼書の物件は2025年取得
     s = run_batch(cfg)
-    assert s["新規物件の資産"] == 3                     # 建物・設備・一括償却資産
     with open(cfg.out_dir / "減価償却_新規物件一覧.csv", encoding="utf-8-sig") as f:
-        rows = list(csv.DictReader(f))
+        allrows = list(csv.DictReader(f))
+    rows = [r for r in allrows if r["フォルダ"] == "架空 太郎1"]   # 繰り越しの人: 今年取得の物件だけ
     assert [r["種類"] for r in rows] == ["建物", "建物附属設備", "一括償却資産"]
+    # 新規の人は、取得が昔の物件も【要確認】で出す(画面には入れない)
+    old = [r for r in allrows if r["フォルダ"] != "架空 太郎1"]
+    assert old and all("【要確認】" in r["警告"] for r in old)
     assert rows[1]["取得価額"] == "4500000" and rows[2]["本年分の償却費"] == "100000"
     assert not (cfg.out_dir / "減価償却").exists()     # 減価償却の達人用のCSVは作らない
 
@@ -781,3 +784,15 @@ def test_csv_fixes_for_import():
     up, low = _split_width("あ" * 20)
     assert up == "あ" * 14 and low == "あ" * 6
     assert _split_width("ABCクリニック") == ("ABCクリニック", "")
+
+
+def test_basic_csv_fills_from_tatsujin_and_sex(one):
+    """基本情報CSV: 性別は依頼書(空なら男)。依頼書が空欄の項目は達人の事業者情報の値を入れる。"""
+    from jrd.tatsujin import basic_rows
+    p, _ = one
+    it = read_irai(p)
+    it.basic["職業"] = ""
+    d = dict(basic_rows(it, {"事業者職業": "会社員", "事業者生年月日": "19800505"}))
+    assert d["性別"] == "男" and d["職業"] == "会社員"
+    it.basic["性別"] = "女性"
+    assert dict(basic_rows(it))["性別"] == "女"

@@ -61,14 +61,25 @@ def _date(v) -> dt.date | None:
     return None
 
 
-def plan_assets(it: Irai, cfg: dict) -> tuple[list[dict], list[list]]:
-    """新規物件ごとに、減価償却の資産(躯体・設備・一括償却資産)を計算する。"""
+def plan_assets(it: Irai, cfg: dict, new_person: bool = False) -> tuple[list[dict], list[list]]:
+    """新規物件ごとに、減価償却の資産(躯体・設備・一括償却資産)を計算する。
+    new_person: 達人にまだいない人。前は別のところで申告していた人もいるので、取得が昔の物件も一覧に出す
+    (償却方法・期首帳簿価額は人が確認する。画面には入れない)。"""
     year = int(cfg["target_year"])
     ratio = cfg.get("body_ratio", 0.6)
     assets, report = [], []
     for b in it.bukken:
         acq = _date(b.get("取得年月(和暦)") or b.get("取得年月"))
-        if acq is None or acq.year != year:
+        if acq is None:
+            if new_person:
+                report.append([it.folder, _s(b.get("物件名")), "", "", "", "", "", "", "", "", "", "", "", "",
+                               "【要確認】取得年月がない(新規の人)。依頼書を確認"])
+            continue
+        if acq.year != year:
+            if new_person and acq.year < year:
+                report.append([it.folder, _s(b.get("物件名")) + _s(b.get("部屋番号")), "", "", "",
+                               acq.strftime("%Y-%m"), "", "", "", "", "", "", "", "",
+                               f"【要確認】取得が{acq.year}年(前から持っている物件)。償却方法・期首帳簿価額を確認して手で入れる"])
             continue
         same = sum(1 for x in it.bukken if _s(x.get("物件名")) == _s(b.get("物件名")))
         name = _s(b.get("物件名")) + (_s(b.get("部屋番号")) if same > 1 else "")   # 同じ建物が2室以上なら部屋番号も
