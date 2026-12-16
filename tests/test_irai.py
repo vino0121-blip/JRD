@@ -758,7 +758,7 @@ def test_input_imports_before_kessan(cfg):
     dr = DryRunDriver()
     run(cfg, dr, RunOptions(only={"5000000001"}))
     i_imp = dr.log.index("WAIT_TITLE インポート対象フォルダの指定")
-    path = dr.log[i_imp + 3]
+    path = dr.log[i_imp + 4]
     assert path.startswith("TYPE ") and "import" in path and path.rstrip().endswith("架空 太郎1")
     assert i_imp < dr.log.index("WAIT_TITLE 決算書・内訳書の一覧")
 

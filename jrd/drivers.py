@@ -82,6 +82,10 @@ class DryRunDriver:
         self.check_abort()
         self.log.append(f"CLICK {x},{y}")
 
+    def click_title(self):
+        self.check_abort()
+        self.log.append("CLICK_TITLE")
+
     def split_pdf(self, src: Path, names: list[Path], delete_src: bool = False):
         self.log.append(f"SPLIT_PDF {src.name} -> {', '.join(n.name for n in names)}")
 
@@ -397,6 +401,17 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
                 raise Abort(f"画面の大きさが想定({size[0]}×{size[1]})と違う({w}×{h})ので、クリックせずに止めました。"
                             "最大化していれば元に戻してください")
         mouse.click(coords=(rect.left + int(x), rect.top + int(y)))
+        time.sleep(0.5)
+
+    def click_title(self):
+        """前面の画面の上の帯(タイトルバー)の真ん中をクリックする。画面は出ているのにキーが届かない
+        (Citrix で入力の向き先が外れている)ときに、その画面にキーが届くようにする。ボタンは押さない。"""
+        self.check_abort()
+        from pywinauto import mouse
+        rect = self._ctypes.wintypes.RECT()
+        self._user32.GetWindowRect(self._user32.GetForegroundWindow(), self._ctypes.byref(rect))
+        self._log(f"タイトルをクリック '{self._raw_title()}'")
+        mouse.click(coords=((rect.left + rect.right) // 2, rect.top + 12))
         time.sleep(0.5)
 
     def split_pdf(self, src: Path, names: list[Path], delete_src: bool = False):

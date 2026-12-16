@@ -151,6 +151,8 @@ def run_steps(driver, steps: list[dict], ctx: dict):
             if not ctx.get("pdf_dir"):
                 raise Abort("PDFの置き場所(提出用フォルダ)が決まっていません")
             driver.save_pdf(Path(ctx["pdf_dir"]) / s["save_pdf"].format(**ctx), s.get("dialog_title", "名前を付けて保存"))
+        elif "click_title" in s:       # 画面のタイトルの帯をクリックして、キーが届くようにする
+            driver.click_title()
         elif "click" in s:             # 前面の画面の左上からの位置をクリック(画面の大きさが違えば止める)
             driver.click(*s["click"], size=s.get("size"))
         elif "split_pdf" in s:         # PDFを1ページずつのファイルに分ける
