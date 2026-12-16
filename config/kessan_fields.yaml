@@ -28,12 +28,15 @@ app:
   to_print: &to_print
     - {keys: "{ESC}"}                      # 【要確認】決算書の画面を閉じて業務メニューへ戻るキー
     - {wait_title: 業務メニュー, timeout: 20}
-    - {click: [574, 218]}                  # 「帳票の一括印刷」(where で測った位置)
+    - {keys: "{RIGHT}"}                    # 「決算書・内訳書の作成」から右1回で「帳票の一括印刷」
+    - {keys: "{ENTER}"}
     - {wait_title: 帳票の一括印刷}
   # 業務メニューから決算書(不動産所得用)の画面まで(開く・新規作成で共通)
   menu_to_kessan: &to_kessan
     - {wait_title: 業務メニュー, timeout: 20}
-    - {click: [182, 196]}                  # 「決算書・内訳書の作成」(選ばれている項目が毎回違うのでクリック。where で測った位置)
+    - {wait: 1.0}
+    - {keys: "{DOWN}{DOWN}"}               # 開いた直後は「基本情報の登録」。下2回で「決算書・内訳書の作成」
+    - {keys: "{ENTER}"}
     - {wait_title: 決算書・内訳書の一覧}
     - {keys: "{END}"}                      # 不動産所得用の行へ【要確認】
     - {keys: "{ENTER}"}
