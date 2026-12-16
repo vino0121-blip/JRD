@@ -130,7 +130,7 @@ def run_steps(driver, steps: list[dict], ctx: dict):
             end = time.time() + float(s.get("timeout", 20))
             while driver.title_is(s["wait_gone"]):
                 if time.time() > end:
-                    raise Abort(f"{ctx.get('id')}: 「{s['wait_gone']}」の画面が消えないので止めました")
+                    raise Abort(f"「{s['wait_gone']}」のメッセージが閉じないので止めました")
         elif "ok_until" in s:
             # 確認メッセージ(ok_title)が出たら keys で閉じる。ok_until の画面に戻ったら終わり
             n = 0
@@ -140,7 +140,7 @@ def run_steps(driver, steps: list[dict], ctx: dict):
                     break
                 n += 1
                 if n > int(s.get("max", 3)):
-                    raise Abort(f"{ctx.get('id')}: 確認メッセージが{n}回出たので止めました(エラーの可能性)。画面を見てください")
+                    raise Abort(f"確認メッセージが{n}回出たので止めました(エラーの可能性)。画面を見てください")
                 driver.keys(s["keys"])
         elif "type" in s:
             text = s["type"].format(**ctx)
