@@ -645,11 +645,12 @@ def test_input_prints_pdf_by_kind(cfg):
     # 印刷画面は申告書タブから開くので、申告書 → 決算書 の順
     assert [x.split("/")[-1] for x in dr1.log if x.startswith("SAVE_PDF")] == ["申告書.pdf", "決算書.pdf"]
     assert any("確定申告【提出用】/架空 太郎1/申告書.pdf" in x for x in dr1.log)
-    # 印刷のあと、ファイル → データを閉じる → ステータスは作成完了(印刷済)= 一番上から下3回 → はい
+    # 印刷のあと、ファイル → データを閉じる → ステータスは 作成完了(印刷済)= 一番下 / 作成完了 = 一番下から上2回 → はい
     tail = dr1.log[dr1.log.index("KEYS c"):]
-    assert tail[tail.index("KEYS {HOME}") + 1:tail.index("KEYS %y")].count("KEYS {DOWN}") == 3
+    seg = tail[tail.index("KEYS {END}"):tail.index("KEYS %y")]
+    assert "KEYS {UP}" not in seg and "KEYS {DOWN}" not in seg
     tail2 = dr.log[dr.log.index("KEYS c"):]
-    assert tail2[tail2.index("KEYS {HOME}") + 1:tail2.index("KEYS %y")].count("KEYS {DOWN}") == 1
+    assert tail2[tail2.index("KEYS {END}"):tail2.index("KEYS %y")].count("KEYS {UP}") == 2
     dr2 = DryRunDriver()
     run(cfg, dr2, RunOptions(only={"5000000002"}, skip_save=True, retry={"5000000002"}, progress_file="p2.jsonl"))
     assert not any(x.startswith("SAVE_PDF") for x in dr2.log)
