@@ -157,6 +157,9 @@ def run_steps(driver, steps: list[dict], ctx: dict):
             if not ctx.get("pdf_dir"):
                 raise Abort("PDFの置き場所(提出用フォルダ)が決まっていません")
             driver.save_pdf(Path(ctx["pdf_dir"]) / s["save_pdf"].format(**ctx), s.get("dialog_title", "名前を付けて保存"))
+        elif "wait_stable" in s:       # その画面が前にあって、上に何も出ていない状態が続くまで待つ
+            driver.wait_stable(s["wait_stable"], float(s.get("seconds", 3)), float(s.get("timeout", 120)),
+                               s.get("blockers", []))
         elif "click_title" in s:       # 画面のタイトルの帯をクリックして、キーが届くようにする
             driver.click_title()
         elif "click" in s:             # 前面の画面の左上からの位置をクリック(画面の大きさが違えば止める)

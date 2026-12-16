@@ -86,6 +86,9 @@ class DryRunDriver:
         self.check_abort()
         self.log.append("CLICK_TITLE")
 
+    def wait_stable(self, title: str, seconds: float = 3, timeout: float = 120, blockers=()):
+        self.log.append(f"WAIT_STABLE {title}")
+
     def split_pdf(self, src: Path, names: list[Path], delete_src: bool = False):
         self.log.append(f"SPLIT_PDF {src.name} -> {', '.join(n.name for n in names)}")
 
@@ -348,6 +351,31 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
                 raise Abort("STOP ファイルがあるため停止")
         self._log(f"止めた(「{part}」が出ない)")
         raise Abort(f"「{'」か「'.join(parts)}」の画面が出ません(いまの画面: '{self._foreground_title()}')")
+
+    def wait_stable(self, title: str, seconds: float = 3, timeout: float = 120, blockers=()):
+        """前面がちょうど title の画面で、その上に何も出ていない(blockers の名前の画面がどこにも見えていない)
+        状態が seconds 秒続くまで待つ。印刷が終わって、印刷中の画面やメッセージが全部消えたのを確かめるため。"""
+        end = time.time() + timeout
+        since = None
+        self._log(f"「{title}」の上に何もない状態を待つ")
+        while time.time() < end:
+            if self.stop_file.exists():
+                raise Abort("STOP ファイルがあるため停止")
+            ok = self._foreground_title().strip() == title and not (blockers and self._find_hwnd_by_title(list(blockers)))
+            if ok:
+                since = since or time.time()
+                if time.time() - since >= seconds:
+                    return
+            else:
+                since = None
+                if self._foreground_title().strip() != title:
+                    h = self._find_hwnd_by_title([title])
+                    fg = self._foreground_title().strip()
+                    # PDF保存のあと手元の画面が前に残っているときは、印刷画面を前に戻す(達人の別の画面が出ているときは待つ)
+                    if h and not self._front_ok_inner() and fg != "":
+                        self._activate(h)
+            time.sleep(0.3)
+        raise Abort(f"「{title}」の画面に戻りません(いまの画面: '{self._foreground_title()}')。印刷が終わったか見てください")
 
     def title_is(self, title: str) -> bool:
         """前面の画面の名前がちょうど title か(本体の「… for Cube」と確認メッセージを見分けるため完全一致)。"""
