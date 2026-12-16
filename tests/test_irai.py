@@ -276,8 +276,8 @@ def test_input_blank_keeps_previous(cfg):
     d = DryRunDriver()
     run(cfg, d, RunOptions(only={"5000000001"}))
     assert "TYPE 33000" not in d.log
-    page1 = d.log[:next(i for i, x in enumerate(d.log) if x.startswith("STOP"))]
-    assert page1.count("KEYS ^a") == 7       # 1ページ目の8欄(⑫科目名を含む)のうち修繕費だけ飛ばす
+    page1 = d.log[:d.log.index("KEYS {F5}")]
+    assert page1.count("KEYS {INSERT}") == 7  # 1ページ目の8欄(⑫科目名を含む)のうち修繕費だけ飛ばす
 
 
 def test_input_total_mismatch_stops(cfg):
@@ -339,8 +339,11 @@ def test_input_white_tables(cfg):
     d = DryRunDriver()
     run(cfg, d, RunOptions(only={"5000000002"}))   # 白色・新規
     assert "TYPE 架空銀行" in d.log and "TYPE 架空工務店" in d.log
-    # 借入金は1行だけ → 2行目(4欄)を消す。修繕費は1行だけ → 2・3行目(10欄)と、1行目の空欄(工事名・支払日)を消す
-    assert d.log.count("KEYS {DEL}") == 4 + 10 + 2
+    # どの欄も入力の前に Insert で消す。支払先は下段も Insert で消す。
+    # 借入金 2行 × (4欄 + 下段1) = 10、修繕費 3行 × 5欄 = 15
+    tables = d.log[d.log.index("KEYS {F5}"):]
+    assert tables.count("KEYS {INSERT}") == 10 + 15
+    assert "KEYS {DEL}" not in d.log
 
 
 def test_input_too_many_banks_stops(cfg):

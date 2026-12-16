@@ -118,9 +118,9 @@ def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, nam
             driver.keys(app.get("next_key", "{TAB}"))   # 次の欄へ(達人の決算書は Enter)
         if v is None or v == KEEP:
             continue  # 何も押さない=画面の値をそのまま残す
-        driver.keys(app["select_existing_keys"])
+        _press(driver, app["select_existing_keys"])
         if v == CLEAR:
-            driver.keys(app["clear_keys"])
+            _press(driver, app.get("clear_keys"))
         else:
             driver.type(str(v))
         driver.wait(app.get("after_type_wait", 0))
@@ -178,24 +178,42 @@ def fmt_cell(v, col: dict) -> str:
     return str(v)
 
 
+def _press(driver, keys):
+    """キー(1つの文字列、または並べたもの)を順に押す。空なら何もしない。"""
+    for k in ([keys] if isinstance(keys, str) else keys or []):
+        if k:
+            driver.keys(k)
+
+
 def input_tables(cfg: Config, driver, tables, ctx: dict):
+    """内訳の表を1行ずつ入れる。各欄は「消すキー(Insert)→ 入力」。データのない行も消す(前年の行を残さない)。
+    columns の move: その欄へ移るキー(なければ next_key を tabs_before 回)。after: 入力したあとに押すキー。
+    next_row: 次の行の最初の欄へ移る手順(steps と同じ書き方)。"""
     app = cfg.kessan["app"]
     for t, rows in tables:
         if rows is None:
             continue
         run_steps(driver, t.get("goto"), ctx)
         for i in range(t["max_rows"]):
-            data = rows[i] if i < len(rows) else None   # データのない行は消す(前年の行を残さない)
+            data = rows[i] if i < len(rows) else None
+            if i > 0 and "next_row" in t:
+                run_steps(driver, t["next_row"], ctx)
             for j, col in enumerate(t["columns"]):
-                n = t.get("row_tabs", 1) if (i > 0 and j == 0) else col.get("tabs_before", 1)
-                for _ in range(int(n)):
-                    driver.keys(t.get("next_key", app.get("next_key", "{TAB}")))
-                driver.keys(app["select_existing_keys"])
+                if i > 0 and j == 0 and "next_row" in t:
+                    pass
+                elif "move" in col:
+                    _press(driver, col["move"])
+                else:
+                    n = t.get("row_tabs", 1) if (i > 0 and j == 0) else col.get("tabs_before", 1)
+                    for _ in range(int(n)):
+                        driver.keys(t.get("next_key", app.get("next_key", "{TAB}")))
+                _press(driver, app["select_existing_keys"])
                 v = fmt_cell(data.get(col["from"]), col) if data else ""
                 if v:
                     driver.type(v)
                 else:
-                    driver.keys(app["clear_keys"])
+                    _press(driver, app.get("clear_keys"))
+                _press(driver, col.get("after"))
             driver.wait(app.get("after_type_wait", 0))
 
 
