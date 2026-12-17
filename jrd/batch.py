@@ -124,6 +124,10 @@ def run_batch(cfg: Config, only_folders: list[str] | None = None, year: int | No
         if gcfg:
             _, report = plan_assets(it, gcfg, new_person=(carry == "なし"))
             genka_list.extend(report)
+            bad = [f"{r[1]}({r[-1]})" for r in report if r[-1]]
+            if bad and code:
+                # 計算できない・昔に取得などの資産は画面に入れないので、印刷せず要確認に出す
+                no_print.setdefault(code, []).append("減価償却の資産を確認: " + "・".join(bad))
         lst.append([folder, path.name, code, m.how, it.name, "青色" if it.is_blue else "白色", carry, len(it.bukken),
                     k["賃貸料"], k["礼金・権利金・更新料"], k["租税公課"], k["損害保険料"], k["修繕費"],
                     k["借入金利子"], k["管理費"], k["交通費・雑費"], k["旅費交通費"], k["土地等を取得するための負債の利子"], wrote, " / ".join(warns),

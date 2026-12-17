@@ -146,6 +146,8 @@ def run_steps(driver, steps: list[dict], ctx: dict):
         elif "when" in s:
             # ctx の値があるときだけ steps、ないときは else(例: 基本情報CSVがある人だけ基本情報のインポート)
             run_steps(driver, s["steps"] if ctx.get(s["when"]) else s.get("else", []), ctx)
+        elif "paste" in s:             # クリップボードから貼り付け(数字も。日本語入力がオンでも全角にならない)
+            driver.paste(str(s["paste"]).format(**ctx))
         elif "type" in s:
             text = s["type"].format(**ctx)
             if "{import_dir}" in s["type"] and not ctx.get("import_dir"):
@@ -220,7 +222,8 @@ def note_unprinted(cfg: Config, pid: str, name: str, kind: str, blank: str, pdf_
 
 
 def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, name: str, carry: bool,
-                 opts: RunOptions, tables=(), kind: str = "", pdf_dir: str = "", no_print: str = "") -> str:
+                 opts: RunOptions, tables=(), kind: str = "", pdf_dir: str = "", no_print: str = "",
+                 assets=()) -> str:
     app = cfg.kessan["app"]
     ctx = {"id": pid, "name": name.replace("\u3000", "").replace(" ", ""),
            "import_dir": import_dir_of(cfg, pid)}
@@ -228,6 +231,9 @@ def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, nam
     hits = sorted((cfg.out_dir / "import").glob(f"{pid}_*/{pid}_基本情報.CSV"))
     ctx["basic_file"] = f"{ctx['import_dir']}\\{pid}_基本情報.CSV" if ctx["import_dir"] and hits else ""
     run_steps(driver, form["open_existing"] if carry else form["create_new"], ctx)
+    if assets and form.get("assets"):
+        # 新規物件の減価償却資産(1ページ目の減価償却費を読む前に入れる)
+        input_assets(driver, form["assets"], ctx, assets)
     if form.get("tables_first"):
         # 内訳の表(借入金利子・修繕費)を先に入れて、1ページ目の⑨借入金利子・修繕費を先に決める
         input_tables(cfg, driver, tables, ctx)
@@ -352,6 +358,50 @@ def _press(driver, keys):
             driver.keys(k)
 
 
+def load_assets(cfg: Config) -> dict[str, list[dict]]:
+    """batch が出した 減価償却_新規物件一覧.csv を、フォルダ(人)ごとに。警告のある行(計算できない・昔に取得)は入れない。"""
+    path = cfg.out_dir / "減価償却_新規物件一覧.csv"
+    out: dict[str, list[dict]] = {}
+    if not path.exists():
+        return out
+    for r in read_csv_auto(path, "utf-8-sig"):
+        if not r.get("警告") and r.get("取得価額"):
+            out.setdefault(r["フォルダ"], []).append(r)
+    return out
+
+
+def asset_ctx(a: dict) -> dict:
+    y, m = (int(x) for x in a["取得年月"].split("-")[:2])
+    return {"asset": a["資産の名称"], "qty": a["数量"], "unit": a["単位"],
+            "y": y - 2018 if y >= 2019 else y, "m": m, "cost": a["取得価額"], "life": a["耐用年数"]}
+
+
+def input_assets(driver, conf: dict, ctx: dict, assets: list[dict]):
+    """減価償却費の計算の表に、新規の資産を入れる。前からある資産は上書きしない:
+    今いる行(水色)に字があるか画面のキャプチャで見て、空の行が見つかるまで Enter で下の行へ。
+    空の行でスペース →「減価償却資産の登録」に入れて Ctrl+Enter → 字が入ったのを確かめて次の行へ。"""
+    run_steps(driver, conf.get("goto"), ctx)
+    row, max_rows = 0, int(conf.get("max_rows", 15))
+    for a in assets:
+        while True:
+            empty = driver.row_empty()
+            if empty is None:
+                raise Abort(f"{ctx['id']}: 減価償却の表で今いる行(水色)が見つかりません。画面を見てください")
+            if empty:
+                break
+            row += 1
+            if row >= max_rows:
+                raise Abort(f"{ctx['id']}: 減価償却の表に空の行がありません({max_rows}行)")
+            run_steps(driver, conf.get("next_row"), ctx)
+        method = "一括" if "一括" in a.get("償却方法", "") else "定額"
+        run_steps(driver, conf["dialog"][method], {**ctx, **asset_ctx(a)})
+        if driver.row_empty() is not False:
+            raise Abort(f"{ctx['id']}: 資産「{a['資産の名称']}」を入れたあと、表の行に字が見えません。画面を見てください")
+        row += 1
+        run_steps(driver, conf.get("next_row"), ctx)
+    run_steps(driver, conf.get("back"), ctx)
+
+
 def input_tables(cfg: Config, driver, tables, ctx: dict):
     """内訳の表を1行ずつ入れる。各欄は「消すキー(Insert)→ 入力」。データのない行も消す(前年の行を残さない)。
     columns の move: その欄へ移るキー(なければ next_key を tabs_before 回)。after: 入力したあとに押すキー。
@@ -394,6 +444,7 @@ def input_tables(cfg: Config, driver, tables, ctx: dict):
 
 def run(cfg: Config, driver, opts: RunOptions) -> RunResult:
     prog = Progress(cfg.out_dir / opts.progress_file)
+    assets_by_folder = load_assets(cfg)
     res = RunResult()
     targets = [r for r in load_plan(cfg) if r["決算書キー"]]
     if opts.only:
@@ -445,7 +496,8 @@ def run(cfg: Config, driver, opts: RunOptions) -> RunResult:
                 break
         try:
             status = input_person(cfg, driver, form, vals, row, pid, name, carry, opts, tables,
-                                  r.get("依頼の種類", ""), r.get("提出用フォルダ", ""), r.get("印刷しない理由", ""))
+                                  r.get("依頼の種類", ""), r.get("提出用フォルダ", ""), r.get("印刷しない理由", ""),
+                                  assets_by_folder.get(r.get("フォルダ", ""), []))
             prog.record(pid, status, name=name, kind=r["決算書キー"], carry=r["繰越有無"],
                         seconds=round(time.time() - t0, 1))
             (res.done if status == "done" else res.unverified).append(pid)

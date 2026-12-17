@@ -93,6 +93,16 @@ class DryRunDriver:
         self.log.append(f"IS_SHOWN {title}")
         return False
 
+    def paste(self, text: str):
+        self.check_abort()
+        self.log.append(f"PASTE {text}")
+
+    def row_empty(self):
+        """試しでは rows に並べた値を順に返す(なければ「空」)。"""
+        v = self.rows.pop(0) if getattr(self, "rows", None) else True
+        self.log.append(f"ROW_EMPTY {v}")
+        return v
+
     def front_app(self, part: str = "for Cube"):
         self.check_abort()
         self.log.append("FRONT_APP")
@@ -423,6 +433,29 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
                 mouse.click(coords=((rect.left + rect.right) // 2, rect.top + 12))
                 time.sleep(0.8)
         raise Abort(f"達人の本体を前に出せません(いまの画面: '{self._raw_title()}')")
+
+    def paste(self, text: str):
+        """クリップボードから貼り付ける(数字も。日本語入力がオンでも全角にならない)。"""
+        self.check_abort()
+        self._log(f"貼り付け {len(text)}文字")
+        self._set_clipboard(text)
+        time.sleep(0.3)
+        self._keyboard.send_keys("^v", pause=self.key_pause)
+        time.sleep(max(self.step_pause, 0.4))
+
+    def row_empty(self):
+        """表の今いる行(水色)が空か。画面のキャプチャで見る(欄は Ctrl+C でコピーできないため)。"""
+        from .screen import cursor_row_empty
+        time.sleep(0.8)
+        img = capture_front()
+        empty, n = cursor_row_empty(img)
+        self._log(f"今いる行: {'見つからない' if empty is None else '空' if empty else '使っている'}(字の点 {n})")
+        if empty is None:
+            try:
+                img.save(Path(self.stop_file).parent / "row_not_found.png")
+            except Exception:
+                pass
+        return empty
 
     def is_shown(self, title: str) -> bool:
         """その名前(ちょうど)の画面が、前でも後ろでも見えているか。"""

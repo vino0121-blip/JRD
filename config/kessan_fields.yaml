@@ -13,7 +13,7 @@
 
 app:
   # 前面に来てよい画面の名前。これ以外(Excelやブラウザなど)が前面に来たら即停止する
-  window_title_re: "^(所得税の達人.*|開く|新規作成|事業者一覧|業務メニュー|帳票の一括印刷|決算書・内訳書の一覧|減価償却資産の登録|帳票設定|データのインポート|帳票データのインポート|インポート対象フォルダの指定|インポートファイルの選択)$"
+  window_title_re: "^(所得税の達人.*|開く|新規作成|事業者一覧|業務メニュー|帳票の一括印刷|決算書・内訳書の一覧|減価償却資産の登録|帳票設定|データのインポート|帳票データのインポート|インポート対象フォルダの指定|インポートファイルの選択|減価償却資産の登録)$"
   app_title_re: "^所得税の達人.*"         # 達人の本体の画面(起動の確認に使う)
   # 速さ(速すぎると Citrix で取りこぼして変になる)。おかしいときは大きくする
   key_pause: 0.05                        # 1文字ごとの間(秒)
@@ -166,6 +166,48 @@ app:
     申告まで全部:          # 申告をする → 作成完了(印刷済)(一番下のまま)
       - {steps: *close_head}
       - {steps: *close_tail}
+  # 減価償却資産の登録の画面(表の空の行でスペース)。Enter で止まる欄(確認済み):
+  #  名称 → 面積又は数量 → 単位 → 令和(プルダウン。令和が選ばれている)→ 年 → 月 → 取得価額 → 期首帳簿価額
+  #  → 償却の基礎になる金額の「入力」チェック → 償却方法(プルダウン。定額法が選ばれている)→ 耐用年数。その先は使わない
+  #  償却方法の並び: 空・定額法・定率法・一括償却・均等償却・一時償却・その他
+  asset_head: &asset_head
+    - {keys: " "}                          # スペースで登録の画面を開く
+    - {wait_title: 減価償却資産の登録, timeout: 20}
+    - {wait: 1.0}
+    - {click_title: true}                  # キーが届くように
+    - {paste: "{asset}"}                   # 名称
+    - {keys: "{ENTER}"}
+    - {paste: "{qty}"}                     # 面積又は数量
+    - {keys: "{ENTER}"}
+    - {paste: "{unit}"}                    # 単位
+    - {keys: "{ENTER}"}
+    - {keys: "{ENTER}"}                    # 令和のまま
+    - {paste: "{y}"}                       # 年
+    - {keys: "{ENTER}"}
+    - {paste: "{m}"}                       # 月
+    - {keys: "{ENTER}"}
+    - {paste: "{cost}"}                    # 取得価額
+    - {keys: "{ENTER}"}
+    - {keys: "{ENTER}"}                    # 期首帳簿価額(新しい資産なので空)
+    - {keys: "{ENTER}"}                    # 償却の基礎になる金額の「入力」チェック(触らない)
+  asset_tail: &asset_tail
+    - {wait: 0.5}
+    - {keys: "^{ENTER}"}                   # 確定 → 表のその行に戻る(カーソルはその行のまま)
+    - {wait_gone: 減価償却資産の登録, timeout: 20}
+    - {wait: 1.0}
+  asset_dialog: &asset_dialog
+    定額:                  # 建物・建物附属設備
+      - {steps: *asset_head}
+      - {keys: "{ENTER}"}                  # 償却方法は定額法のまま
+      - {paste: "{life}"}                  # 耐用年数(中古は簡便法で batch が計算)
+      - {steps: *asset_tail}
+    一括:                  # 一括償却資産(その年の分をまとめて1件)。耐用年数は入れない
+      - {steps: *asset_head}
+      - {keys: "{DOWN}"}                   # 償却方法: 下1回で一覧が開く【要確認】
+      - {wait: 0.8}
+      - {keys: "{DOWN}", repeat: 2}        # 定額法 → 定率法 → 一括償却
+      - {keys: "{ENTER}"}                  # 選ぶ
+      - {steps: *asset_tail}
   # 業務メニューから決算書(不動産所得用)の画面まで(開く・新規作成で共通)
   menu_to_kessan: &to_kessan
     - {wait_title: 業務メニュー, timeout: 20}
@@ -218,6 +260,31 @@ blue:                     # 青色申告決算書(不動産所得用)
     - {steps: *fix_year}                   # 申告年度を08に
     - {keys: "^{ENTER}"}                   # 確定(Ctrl+Enter)
     - {steps: *import_kessan}
+  # 新規物件の減価償却資産: 3ページ目の一番上の表(減価償却費の計算)の空の行に入れる
+  assets:
+    goto:                       # 1ページ目 → 3ページ目。カーソルは表の1行目
+      - {keys: "{F5}"}
+      - {wait: 1.0}
+      - {type: "05"}
+      - {keys: "{ENTER}"}
+      - {wait_title: 帳票切替}
+      - {keys: "{DOWN}", repeat: 2}
+      - {keys: "{ENTER}"}
+      - {wait: 2.0}
+    next_row:                   # Enter で次の行へ
+      - {keys: "{ENTER}"}
+      - {wait: 0.5}
+    max_rows: 15
+    dialog: *asset_dialog
+    back:                       # 3ページ目 → 1ページ目
+      - {keys: "{F5}"}
+      - {wait: 1.0}
+      - {type: "05"}
+      - {keys: "{ENTER}"}
+      - {wait_title: 帳票切替}
+      - {keys: "{UP}", repeat: 2}
+      - {keys: "{ENTER}"}
+      - {wait: 2.0}
   # 先に3ページ目の内訳の表(借入金利子)を入れてから、1ページ目に戻って入れる
   tables_first: true
   back_to_page1:          # 3ページ目 → 1ページ目(帳票切替では、いまいる3ページ目が選ばれている)
@@ -357,6 +424,31 @@ shushi:                   # 収支内訳書(不動産所得用)
     - {steps: *fix_year}                   # 申告年度を08に
     - {keys: "^{ENTER}"}                   # 確定(Ctrl+Enter)
     - {steps: *import_kessan}
+  # 新規物件の減価償却資産: 2ページ目の一番上の表(減価償却費の計算)の空の行に入れる
+  assets:
+    goto:                       # 1ページ目 → 2ページ目。カーソルは表の1行目
+      - {keys: "{F5}"}
+      - {wait: 1.0}
+      - {type: "05"}
+      - {keys: "{ENTER}"}
+      - {wait_title: 帳票切替}
+      - {keys: "{DOWN}"}
+      - {keys: "{ENTER}"}
+      - {wait: 2.0}
+    next_row:
+      - {keys: "{ENTER}"}
+      - {wait: 0.5}
+    max_rows: 15
+    dialog: *asset_dialog
+    back:                       # 2ページ目 → 1ページ目
+      - {keys: "{F5}"}
+      - {wait: 1.0}
+      - {type: "05"}
+      - {keys: "{ENTER}"}
+      - {wait_title: 帳票切替}
+      - {keys: "{UP}"}
+      - {keys: "{ENTER}"}
+      - {wait: 2.0}
   # 先に2ページ目の内訳の表(借入金利子・修繕費)を入れてから、1ページ目に戻って入れる
   tables_first: true
   back_to_page1:          # 2ページ目 → 1ページ目

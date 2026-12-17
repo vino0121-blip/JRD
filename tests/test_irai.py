@@ -861,3 +861,29 @@ def test_cursor_row_empty_by_color():
     d.text((30, 104), "ABC", fill=(0, 0, 0))
     assert cursor_row_empty(im)[0] is False
     assert cursor_row_empty(Image.new("RGB", (100, 100), (255, 255, 255)))[0] is None
+
+
+def test_input_assets_into_empty_rows(cfg):
+    """新規物件の資産を、減価償却の表の空の行に入れる。使っている行は Enter で飛ばす(上書きしない)。
+    一括償却資産は償却方法を一括償却にして、耐用年数は入れない。資産は1ページ目の入力より前。"""
+    p = next((cfg.root / "data" / "依頼書" / "架空 太郎1").glob("*.xlsx"))
+    _new_bukken(p, W15=300_000)
+    cfg.settings["genka"]["target_year"] = 2025
+    run_batch(cfg)
+    dr = DryRunDriver()
+    # 1行目・2行目は使っている → 3行目が空。入れたら字が見える(False) → 次の行は空 …
+    dr.rows = [False, False, True, False, True, False, True, False]
+    run(cfg, dr, RunOptions(only={"5000000001"}))
+    log = dr.log
+    assert log.count("WAIT_TITLE 減価償却資産の登録") == 3            # 建物・設備・一括償却資産
+    first = log.index("WAIT_TITLE 減価償却資産の登録")
+    assert log[:first].count("ROW_EMPTY False") == 2                 # 使っている2行は飛ばした
+    pastes = [x for x in log if x.startswith("PASTE ")]
+    # 名称・面積・単位・令和7年・3月・取得価額・耐用年数(築20年の中古: 躯体31年・設備3年)
+    assert pastes[:7] == ["PASTE 架空マンション1", "PASTE 25.5", "PASTE ㎡", "PASTE 7", "PASTE 3", "PASTE 7200000",
+                          "PASTE 31"]
+    assert pastes[12:14] == ["PASTE 4500000", "PASTE 3"]
+    third = [i for i, x in enumerate(log) if x == "WAIT_TITLE 減価償却資産の登録"][2]
+    seg = log[third:log.index("KEYS ^{ENTER}", third)]
+    assert "PASTE 一括償却資産" in seg and seg.count("KEYS {DOWN}") == 3   # 一覧を開いて 下2回で一括償却
+    assert log.index("KEYS ^{ENTER}", third) < log.index("KEYS {ENTER}", log.index("KEYS {F5}", third))
