@@ -899,4 +899,5 @@ def test_asset_name_fits_16():
     assert fit_name(long)[0] == "グランドメゾン"
     # 地名がなくて長いときは後ろを切る
     n2, cut2 = fit_name("アイウエオカキクケコサシスセソタチツテト", "", "　設備")
-    assert cut2 and n2.endswith("　設備") and len(n2.encode("cp932")) <= 32
+    assert cut2 and n2.endswith("　設備") and len(n2) == 16
+    assert fit_name("ABCDEFGHIJKLMNOPQR")[0] == "ABCDEFGHIJKLMNOP"   # 半角も1文字

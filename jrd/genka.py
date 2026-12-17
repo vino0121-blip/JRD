@@ -55,12 +55,11 @@ def used_life(legal: int, built: dt.date | None, acquired: dt.date) -> tuple[int
     return max(2, life), f"中古(経過{months // 12}年{months % 12}月)"
 
 
-NAME_WIDTH = 32   # 名称は全角16文字まで(半角は0.5文字)
+NAME_WIDTH = 16   # 名称は16文字まで(全角・半角どちらも1文字)
 
 
 def _width(t: str) -> int:
-    import unicodedata
-    return sum(2 if unicodedata.east_asian_width(c) in "FWA" else 1 for c in t)
+    return len(t)
 
 
 _PREFS = ("北海道 青森県 岩手県 宮城県 秋田県 山形県 福島県 茨城県 栃木県 群馬県 埼玉県 千葉県 東京都 神奈川県 "
@@ -79,7 +78,7 @@ def _cut_place(base: str) -> str:
 
 
 def fit_name(base: str, room: str = "", suffix: str = "") -> tuple[str, bool]:
-    """名称を全角16文字に収める。長いときは、地名っぽいところから後ろを切る。それでも長ければ後ろを切る
+    """名称を16文字(全角・半角どちらも1文字)に収める。長いときは、地名っぽいところから後ろを切る。それでも長ければ後ろを切る
     (部屋番号と「　設備」は残す)。(名称, 切ったか)"""
     base = base.strip()
     room_w, suf_w = _width(room), _width(suffix)
