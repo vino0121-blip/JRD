@@ -3,3 +3,4 @@ PyYAML>=6.0
 pypdf>=4.0          # 提出用のPDFを1ページずつに分ける
 # Windows の画面入力を行う PC のみ
 pywinauto>=0.6.8; sys_platform == "win32"
+Pillow>=10.0        # 画面のキャプチャ(表の今いる行が空かどうかを見る)

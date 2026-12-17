@@ -29,6 +29,8 @@ def main(argv=None) -> int:
     sub.add_parser("status")
     w = sub.add_parser("where", help="マウスの位置を、前面の画面の左上からの位置で表示する(クリック位置の確認用)")
     w.add_argument("--seconds", type=int, default=30)
+    cr = sub.add_parser("checkrow", help="達人の表で今いる行(水色)が空かどうかを、画面のキャプチャで調べる(確認用)")
+    cr.add_argument("--seconds", type=int, default=5, help="何秒後に調べるか(そのあいだに達人を前に出す)")
     g = sub.add_parser("input")
     g.add_argument("--dry-run", action="store_true", help="キーを押さず、押す予定のキーを表示する")
     g.add_argument("--only", nargs="*", help="この顧客コードだけ")
@@ -50,6 +52,8 @@ def main(argv=None) -> int:
             print(json.dumps(Progress(cfg.out_dir / "progress.jsonl").summary(), ensure_ascii=False, indent=2))
         elif a.cmd == "where":
             return where(a.seconds)
+        elif a.cmd == "checkrow":
+            return checkrow(cfg, a.seconds)
         elif a.cmd == "input":
             return run_input(cfg, a)
     except DataError as e:
@@ -80,6 +84,30 @@ def where(seconds: int) -> int:  # pragma: no cover - Windows 上でのみ動作
         u.GetWindowRect(hwnd, ctypes.byref(rect))
         u.GetCursorPos(ctypes.byref(pt))
         print(f"画面「{buf.value}」  click: [{pt.x - rect.left}, {pt.y - rect.top}], size: [{rect.right - rect.left}, {rect.bottom - rect.top}]")
+    return 0
+
+
+def checkrow(cfg: Config, seconds: int) -> int:  # pragma: no cover - Windows 上でのみ動作
+    """前面の画面をキャプチャして、水色の行が空かどうかを表示する。キャプチャは out/checkrow.png に残す。"""
+    if sys.platform != "win32":
+        print("Windows でのみ使えます", file=sys.stderr)
+        return 2
+    import time
+
+    from .drivers import capture_front, dpi_aware
+    from .screen import cursor_row, cursor_row_empty
+    dpi_aware()
+    print(f"{seconds}秒後に調べます。達人の決算書の画面を前に出して、調べたい行にカーソルを置いてください。")
+    time.sleep(seconds)
+    img = capture_front()
+    path = cfg.out_dir / "checkrow.png"
+    img.save(path)
+    empty, n = cursor_row_empty(img)
+    box = cursor_row(img)
+    if empty is None:
+        print(f"水色の行が見つかりません(キャプチャ: {path})")
+    else:
+        print(f"{'空の行です' if empty else '使っている行です'}(行の位置 {box}、字の点 {n}) キャプチャ: {path}")
     return 0
 
 

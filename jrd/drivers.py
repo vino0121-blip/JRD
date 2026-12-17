@@ -109,6 +109,17 @@ class DryRunDriver:
         return True
 
 
+def capture_front():  # pragma: no cover - Windows 上でのみ動作
+    """前面の画面をキャプチャする(PIL の画像)。"""
+    import ctypes
+    import ctypes.wintypes
+    from PIL import ImageGrab
+    u = ctypes.windll.user32
+    rect = ctypes.wintypes.RECT()
+    u.GetWindowRect(u.GetForegroundWindow(), ctypes.byref(rect))
+    return ImageGrab.grab(bbox=(rect.left, rect.top, rect.right, rect.bottom), all_screens=True)
+
+
 def client_path(p) -> str:
     """手元のフォルダを、Citrix(達人)側から見た名前にする。C:\\Users\\... → \\\\Client\\C$\\Users\\..."""
     s = str(p).replace("/", "\\")

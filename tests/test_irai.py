@@ -844,3 +844,20 @@ def test_local_gov_donation():
         assert is_local_gov(n), n
     for n in ["認定NPO法人○○", "日本赤十字社", "公益財団法人○○", "○○大学", "社会福祉法人○○会", "", "国境なき医師団"]:
         assert not is_local_gov(n), n
+
+
+def test_cursor_row_empty_by_color():
+    """表の今いる行(水色)に黒い字があるかで、空の行か見分ける。緑の縦線は字に数えない。上に重なった画面は見ない。"""
+    from PIL import Image, ImageDraw
+    from jrd.screen import cursor_row_empty
+    im = Image.new("RGB", (600, 300), (255, 255, 255))
+    d = ImageDraw.Draw(im)
+    d.rectangle((20, 100, 580, 120), fill=(225, 255, 255))
+    for x in (150, 300, 450):
+        d.line((x, 100, x, 120), fill=(0, 94, 70))
+    d.rectangle((250, 50, 400, 200), fill=(240, 240, 240))       # 上に重なった画面
+    d.text((260, 105), "ABC", fill=(0, 0, 0))
+    assert cursor_row_empty(im)[0] is True
+    d.text((30, 104), "ABC", fill=(0, 0, 0))
+    assert cursor_row_empty(im)[0] is False
+    assert cursor_row_empty(Image.new("RGB", (100, 100), (255, 255, 255)))[0] is None
