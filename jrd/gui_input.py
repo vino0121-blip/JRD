@@ -197,8 +197,30 @@ def import_dir_of(cfg: Config, pid: str) -> str:
     return client_path(hits[0].resolve()) if hits else ""
 
 
+UNPRINTED = "要確認_印刷していない人.csv"
+UNPRINTED_HEADER = ["日時", "顧客コード", "氏名", "依頼の種類", "理由", "印刷用フォルダ"]
+
+
+def note_unprinted(cfg: Config, pid: str, name: str, kind: str, blank: str, pdf_dir: str):
+    """基本情報が足りなくて印刷しなかった人を out/要確認_印刷していない人.csv にまとめる(同じ人は上書き)。"""
+    import csv
+    import datetime as dt
+    path = cfg.out_dir / UNPRINTED
+    rows = []
+    if path.exists():
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            rows = [r for r in csv.reader(f)][1:]
+    rows = [r for r in rows if r and r[1] != pid]
+    rows.append([dt.datetime.now().strftime("%Y-%m-%d %H:%M"), pid, name, kind,
+                 f"基本情報で空の項目: {blank}(基本情報のインポートと印刷をしていない)", pdf_dir])
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f, lineterminator="\r\n")
+        w.writerow(UNPRINTED_HEADER)
+        w.writerows(rows)
+
+
 def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, name: str, carry: bool,
-                 opts: RunOptions, tables=(), kind: str = "", pdf_dir: str = "") -> str:
+                 opts: RunOptions, tables=(), kind: str = "", pdf_dir: str = "", basic_blank: str = "") -> str:
     app = cfg.kessan["app"]
     ctx = {"id": pid, "name": name.replace("\u3000", "").replace(" ", ""),
            "import_dir": import_dir_of(cfg, pid)}
@@ -254,11 +276,19 @@ def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, nam
         status = "done"
     if not opts.skip_save:
         run_steps(driver, form.get("save"), ctx)
-        steps = (form.get("print") or {}).get(kind)   # 依頼の種類ごとの印刷手順(なければ印刷しない)
-        if steps:
-            run_steps(driver, steps, {**ctx, "pdf_dir": pdf_dir})
-        # データを閉じる(ステータスを付けて保存)。依頼の種類でステータスが違う
-        close = (app.get("close_data") or {}).get(kind)
+        blank = basic_blank
+        if blank:
+            # 基本情報が足りない人: 印刷はしない。印刷用のフォルダだけ作って、要確認の一覧に書く。ステータスは付けない
+            if pdf_dir:
+                Path(pdf_dir).mkdir(parents=True, exist_ok=True)
+            note_unprinted(cfg, pid, name, kind, blank, pdf_dir)
+            close = (app.get("close_data") or {}).get("要確認")
+        else:
+            steps = (form.get("print") or {}).get(kind)   # 依頼の種類ごとの印刷手順(なければ印刷しない)
+            if steps:
+                run_steps(driver, steps, {**ctx, "pdf_dir": pdf_dir})
+            # データを閉じる(ステータスを付けて保存)。依頼の種類でステータスが違う
+            close = (app.get("close_data") or {}).get(kind)
         if close:
             run_steps(driver, close, ctx)
     return status if not opts.skip_save else "entered_not_saved"
@@ -415,7 +445,7 @@ def run(cfg: Config, driver, opts: RunOptions) -> RunResult:
                 break
         try:
             status = input_person(cfg, driver, form, vals, row, pid, name, carry, opts, tables,
-                                  r.get("依頼の種類", ""), r.get("提出用フォルダ", ""))
+                                  r.get("依頼の種類", ""), r.get("提出用フォルダ", ""), r.get("基本情報の空欄", ""))
             prog.record(pid, status, name=name, kind=r["決算書キー"], carry=r["繰越有無"],
                         seconds=round(time.time() - t0, 1))
             (res.done if status == "done" else res.unverified).append(pid)

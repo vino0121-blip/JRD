@@ -120,7 +120,7 @@ app:
   #  ファイル → データを閉じる(C) →「現在データは開かれています。編集中のデータを保存します。よろしいですか？」
   #  開いたときカーソルは「はい」。Tab 3回でステータスの欄
   #  ステータスの並び: 空(一番上) / 作成完了 / 作成完了(電子変換済) / 作成完了(印刷済)(一番下)
-  close_data_head: &close_head
+  close_data_head: &close_head_only
     - {wait_stable: 業務メニュー, seconds: 2, timeout: 60, blockers: [*ver]}
     - {click_title: true}                  # キーが届くように業務メニューの上の帯をクリック
     - {keys: "{ESC}"}                      # 業務メニューを閉じる → 本体に戻る(ファイルメニューは本体にある)
@@ -133,6 +133,8 @@ app:
     - {wait_title: *ver, exact: true, timeout: 20}
     - {wait: 1.0}
     - {click_title: true}
+  close_data_status: &close_head
+    - {steps: *close_head_only}
     - {keys: "{TAB}", repeat: 3}           # はい → いいえ → キャンセル → ステータス(Shiftは効かないことがあるのでTabで回る)
     - {wait: 0.5}
     - {keys: "{DOWN}"}                     # ステータスの欄で下1回 → 一覧(プルダウン)が開く
@@ -150,6 +152,13 @@ app:
     - {wait_title: 所得税の達人, timeout: 60}   # 達人の本体の画面に戻る
     - {wait: 1.0}
   close_data:
+    要確認:                # 基本情報が足りない人(印刷していない): ステータスは付けずに(空のまま)保存して閉じる
+      - {steps: *close_head_only}
+      - {keys: "%y"}                       # はい(Y)。カーソルは「はい」にある
+      - {wait: 2.0}
+      - {wait_gone: *ver, timeout: 60}
+      - {wait_title: 所得税の達人, timeout: 60}
+      - {wait: 1.0}
     決算書だけ:            # 申告はこっちでしない → 作成完了(一番下から上2回)
       - {steps: *close_head}
       - {keys: "{UP}", repeat: 2}

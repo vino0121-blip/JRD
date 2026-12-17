@@ -623,6 +623,38 @@ def test_batch_kind_folders_and_exclude(cfg):
     assert list(read_list(cfg)) == ["架空 太郎2"]
 
 
+def _clear_basic_blank(cfg):
+    path = cfg.out_dir / "plan.csv"
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.DictReader(f))
+    for r in rows:
+        r["基本情報の空欄"] = ""
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.DictWriter(f, list(rows[0].keys()), lineterminator="\r\n")
+        w.writeheader()
+        w.writerows(rows)
+
+
+def test_input_basic_blank_no_print(cfg):
+    """基本情報が足りない人: 基本情報のインポートはしない。入力・保存はする。印刷はせずフォルダだけ作り、要確認の一覧に書く。
+    データはステータスを付けずに閉じる。"""
+    d = cfg.root / "data" / "依頼書"
+    (d / "確定申告").mkdir()
+    (d / "架空 太郎1").rename(d / "確定申告" / "架空 太郎1")
+    cfg.settings["irai"]["person_depth"] = 2
+    run_batch(cfg)
+    dr = DryRunDriver()
+    run(cfg, dr, RunOptions(only={"5000000001"}))
+    assert "WAIT_TITLE インポートファイルの選択" not in dr.log      # 基本情報のインポートはしない
+    assert "WAIT_TITLE インポート対象フォルダの指定" in dr.log      # 帳票データのインポートはする
+    assert "KEYS ^s" in dr.log and not any(x.startswith("SAVE_PDF") for x in dr.log)
+    assert "KEYS {END}" not in dr.log[dr.log.index("KEYS c"):]     # ステータスは選ばない
+    with open(cfg.out_dir / "要確認_印刷していない人.csv", encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+    assert rows[0]["顧客コード"] == "5000000001" and "電話番号_住所" in rows[0]["理由"]
+    assert Path(rows[0]["印刷用フォルダ"]).is_dir()
+
+
 def test_input_prints_pdf_by_kind(cfg):
     """保存のあとPDFを作る。決算書だけの人は提出用(OCR)、申告まで全部の人は控用。保存しない運転では作らない。"""
     d = cfg.root / "data" / "依頼書"
@@ -631,6 +663,7 @@ def test_input_prints_pdf_by_kind(cfg):
     (d / "架空 太郎1").rename(d / "確定申告" / "架空 太郎1")     # 青色
     cfg.settings["irai"]["person_depth"] = 2
     run_batch(cfg)
+    _clear_basic_blank(cfg)            # 架空の依頼書は電話が空なので、印刷する人として試す
     dr = DryRunDriver()
     run(cfg, dr, RunOptions(only={"5000000002"}))
     pdf = [x.split("/")[-2:] for x in dr.log if x.startswith("SAVE_PDF")]
@@ -802,3 +835,4 @@ def test_basic_rows_values(one):
     p, _ = one
     kv = dict(basic_rows(read_irai(p)))
     assert kv["青白区分"] == "青色" and kv["生年月日"] == "昭和55年5月5日" and kv["郵便番号"] == "000-0000"
+
