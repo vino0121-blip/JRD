@@ -231,6 +231,27 @@ def medical_rows(it: Irai) -> list[list[str]]:
     return rows
 
 
+# 自治体でない寄付先(NPO・公益法人・学校など)にありそうな言葉
+_NOT_LOCAL = ("法人", "NPO", "財団", "社団", "学校", "大学", "協会", "基金", "赤十字", "共同募金", "ユニセフ",
+              "ユネスコ", "株式会社", "(株)", "(有)", "(公", "(特", "(一", "(学", "(社", "(福", "連盟", "委員会",
+              "センター", "病院", "研究所", "機構", "会議所")
+
+
+def is_local_gov(name: str) -> bool:
+    """寄付先が自治体(ふるさと納税など)か。名前が 都・道・府・県・市・区・町・村 で終わり、
+    法人などの言葉が入っていないときだけ自治体とみなす(役場・役所・長 は外して見る)。分からないものは自治体でない扱い。"""
+    t = re.sub(r"\s+", "", unicodedata.normalize("NFKC", name or ""))
+    if not t or any(w in t for w in _NOT_LOCAL):
+        return False
+    t = re.sub(r"(役場|役所|市長|町長|村長|区長|知事|長)$", "", t)
+    return bool(re.search(r"[都道府県市区町村]$", t))
+
+
+def nonlocal_donations(it: Irai) -> list[str]:
+    """自治体でない(と判定した)寄付先の名前。"""
+    return [_s(d.get("寄附先")) or "(寄付先が空欄)" for d in it.donations if not is_local_gov(_s(d.get("寄附先")))]
+
+
 def donation_rows(it: Irai) -> list[list[str]]:
     rows = []
     for d in it.donations:

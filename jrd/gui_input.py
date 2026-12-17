@@ -212,7 +212,7 @@ def note_unprinted(cfg: Config, pid: str, name: str, kind: str, blank: str, pdf_
             rows = [r for r in csv.reader(f)][1:]
     rows = [r for r in rows if r and r[1] != pid]
     rows.append([dt.datetime.now().strftime("%Y-%m-%d %H:%M"), pid, name, kind,
-                 f"基本情報で空の項目: {blank}(基本情報のインポートと印刷をしていない)", pdf_dir])
+                 f"{blank}(印刷していない)", pdf_dir])
     with open(path, "w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f, lineterminator="\r\n")
         w.writerow(UNPRINTED_HEADER)
@@ -220,7 +220,7 @@ def note_unprinted(cfg: Config, pid: str, name: str, kind: str, blank: str, pdf_
 
 
 def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, name: str, carry: bool,
-                 opts: RunOptions, tables=(), kind: str = "", pdf_dir: str = "", basic_blank: str = "") -> str:
+                 opts: RunOptions, tables=(), kind: str = "", pdf_dir: str = "", no_print: str = "") -> str:
     app = cfg.kessan["app"]
     ctx = {"id": pid, "name": name.replace("\u3000", "").replace(" ", ""),
            "import_dir": import_dir_of(cfg, pid)}
@@ -276,12 +276,12 @@ def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, nam
         status = "done"
     if not opts.skip_save:
         run_steps(driver, form.get("save"), ctx)
-        blank = basic_blank
-        if blank:
-            # 基本情報が足りない人: 印刷はしない。印刷用のフォルダだけ作って、要確認の一覧に書く。ステータスは付けない
+        if no_print:
+            # 基本情報が足りない・自治体でない寄付先がある人など: 印刷はしない。印刷用のフォルダだけ作って、
+            # 要確認の一覧に書く。ステータスは付けない
             if pdf_dir:
                 Path(pdf_dir).mkdir(parents=True, exist_ok=True)
-            note_unprinted(cfg, pid, name, kind, blank, pdf_dir)
+            note_unprinted(cfg, pid, name, kind, no_print, pdf_dir)
             close = (app.get("close_data") or {}).get("要確認")
         else:
             steps = (form.get("print") or {}).get(kind)   # 依頼の種類ごとの印刷手順(なければ印刷しない)
@@ -445,7 +445,7 @@ def run(cfg: Config, driver, opts: RunOptions) -> RunResult:
                 break
         try:
             status = input_person(cfg, driver, form, vals, row, pid, name, carry, opts, tables,
-                                  r.get("依頼の種類", ""), r.get("提出用フォルダ", ""), r.get("基本情報の空欄", ""))
+                                  r.get("依頼の種類", ""), r.get("提出用フォルダ", ""), r.get("印刷しない理由", ""))
             prog.record(pid, status, name=name, kind=r["決算書キー"], carry=r["繰越有無"],
                         seconds=round(time.time() - t0, 1))
             (res.done if status == "done" else res.unverified).append(pid)

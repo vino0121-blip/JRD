@@ -628,7 +628,7 @@ def _clear_basic_blank(cfg):
     with open(path, encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
     for r in rows:
-        r["基本情報の空欄"] = ""
+        r["基本情報の空欄"] = r["印刷しない理由"] = ""
     with open(path, "w", encoding="utf-8-sig", newline="") as f:
         w = csv.DictWriter(f, list(rows[0].keys()), lineterminator="\r\n")
         w.writeheader()
@@ -836,3 +836,11 @@ def test_basic_rows_values(one):
     kv = dict(basic_rows(read_irai(p)))
     assert kv["青白区分"] == "青色" and kv["生年月日"] == "昭和55年5月5日" and kv["郵便番号"] == "000-0000"
 
+
+
+def test_local_gov_donation():
+    from jrd.tatsujin import is_local_gov
+    for n in ["北海道上士幌町", "宮崎県都城市", "東京都", "大阪府", "東京都千代田区", "北海道", "○○村役場", "　佐賀県 唐津市 "]:
+        assert is_local_gov(n), n
+    for n in ["認定NPO法人○○", "日本赤十字社", "公益財団法人○○", "○○大学", "社会福祉法人○○会", "", "国境なき医師団"]:
+        assert not is_local_gov(n), n

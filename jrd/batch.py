@@ -15,13 +15,13 @@ from .common import Config, norm_name, read_csv_auto, write_csv
 from .irai import _s, find_irai_files, irai_year, pick_by_year, read_irai
 from .genka import LIST_HEADER as GENKA_HEADER, plan_assets
 from .jigyosha import Jigyosha
-from .tatsujin import basic_blanks, write_all
+from .tatsujin import basic_blanks, nonlocal_donations, write_all
 
 LIST_HEADER = ["フォルダ", "ファイル", "事業者コード", "コードの決め方", "氏名", "青白", "繰越有無", "物件数",
                "賃貸料", "礼金・更新料", "租税公課", "損害保険料", "修繕費", "借入金利子", "管理費", "交通費・雑費", "旅費交通費", "土地等の負債の利子",
                "CSV出力", "警告", "お知らせ", "依頼の種類"]
 PLAN_HEADER = ["顧客コード", "氏名", "決算書キー", "繰越有無", "フォルダ", "ファイル", "依頼の種類", "提出用フォルダ",
-               "基本情報の空欄"]
+               "基本情報の空欄", "印刷しない理由"]
 
 
 def _code_map(cfg: Config) -> dict[str, str]:
@@ -81,7 +81,8 @@ def run_batch(cfg: Config, only_folders: list[str] | None = None, year: int | No
 
     # 2回目: CSV・一覧を書く
     lst, plan, genka_list, new_rows = [], [], [], []
-    blanks: dict[str, str] = {}      # 基本情報で空の項目(ある人は基本情報のインポート・印刷をしない)
+    blanks: dict[str, str] = {}      # 基本情報で空の項目(ある人は基本情報のインポートをしない)
+    no_print: dict[str, list[str]] = {}   # 印刷しないで要確認に出す理由
     seen: dict[str, str] = {}
     for folder, path, it, m in people:
         if it is None:
@@ -108,6 +109,11 @@ def run_batch(cfg: Config, only_folders: list[str] | None = None, year: int | No
                 if bl:
                     m.infos.append("【要確認】基本情報で空の項目: " + "・".join(bl)
                                    + "。基本情報のインポートはしない(取り込むとエラーで止まる・達人の値が消えるため)")
+                    no_print.setdefault(code, []).append("基本情報で空の項目: " + "・".join(bl))
+                if (nd := nonlocal_donations(it)):
+                    msg = "自治体でない寄付先: " + "・".join(nd) + "(寄付金控除の区分を確認)"
+                    m.infos.append("【要確認】" + msg + "。印刷はしない")
+                    no_print.setdefault(code, []).append(msg)
                 wrote = "あり"
                 if carry == "なし":
                     new_rows.append(db.new_row(it, code))
@@ -124,7 +130,8 @@ def run_batch(cfg: Config, only_folders: list[str] | None = None, year: int | No
                     " / ".join(year_notes.get(folder, []) + it.infos + m.infos), kind_of(folder)])
         if code and not warns and it.bukken:
             plan.append([code, it.name, "blue" if it.is_blue else "shushi", carry, folder, str(path),
-                         kind_of(folder), submit_dir(folder), blanks.get(code, "")])
+                         kind_of(folder), submit_dir(folder), blanks.get(code, ""),
+                         " / ".join(no_print.get(code, []))])
 
     # 翌期繰越する人: 今年の依頼書があって、達人に前の年のデータがある人(個人コード順。達人の一覧と同じ並び)
     kuri = sorted({(r[2], r[4], r[5]) for r in lst if r[2] and r[6] == "あり"})
