@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 import math
 
 from .irai import Irai, _s, is_blank, num, yen
@@ -62,12 +63,31 @@ def _width(t: str) -> int:
     return sum(2 if unicodedata.east_asian_width(c) in "FWA" else 1 for c in t)
 
 
+_PREFS = ("北海道 青森県 岩手県 宮城県 秋田県 山形県 福島県 茨城県 栃木県 群馬県 埼玉県 千葉県 東京都 神奈川県 "
+          "新潟県 富山県 石川県 福井県 山梨県 長野県 岐阜県 静岡県 愛知県 三重県 滋賀県 京都府 大阪府 兵庫県 奈良県 "
+          "和歌山県 鳥取県 島根県 岡山県 広島県 山口県 徳島県 香川県 愛媛県 高知県 福岡県 佐賀県 長崎県 熊本県 "
+          "大分県 宮崎県 鹿児島県 沖縄県").split()
+# 地名っぽいところ: 都道府県名、または漢字2〜4文字 + 市・区・郡・町・村
+_PLACE = re.compile("(" + "|".join(_PREFS) + r"|[\u4e00-\u9fff]{2,4}[市区郡町村])")
+
+
+def _cut_place(base: str) -> str:
+    """物件名の地名っぽいところから後ろを切る(先頭が地名のときは切らない)。
+    例: グランドメゾン東京都千代田区一番町レジデンス → グランドメゾン"""
+    m = _PLACE.search(base)
+    return base[:m.start()].strip() if m and m.start() > 0 else base
+
+
 def fit_name(base: str, room: str = "", suffix: str = "") -> tuple[str, bool]:
-    """名称を全角16文字に収める。長いときは物件名の後ろを切る(部屋番号と「　設備」は残す)。(名称, 切ったか)"""
+    """名称を全角16文字に収める。長いときは、地名っぽいところから後ろを切る。それでも長ければ後ろを切る
+    (部屋番号と「　設備」は残す)。(名称, 切ったか)"""
     base = base.strip()
     room_w, suf_w = _width(room), _width(suffix)
     if _width(base) + room_w + suf_w <= NAME_WIDTH:
         return base + room + suffix, False
+    base = _cut_place(base)
+    if _width(base) + room_w + suf_w <= NAME_WIDTH:
+        return base + room + suffix, True
     out = ""
     for c in base:
         if _width(out + c) + room_w + suf_w > NAME_WIDTH:
@@ -110,7 +130,7 @@ def plan_assets(it: Irai, cfg: dict, new_person: bool = False) -> tuple[list[dic
         name, cut = fit_name(_s(b.get("物件名")), room)
         name_e, cut_e = fit_name(_s(b.get("物件名")), room, "　設備")       # 設備は全角空白1つ + 設備
         if cut or cut_e:
-            it.infos.append(f"【要確認】物件名が長いので、減価償却の名称を全角16文字に切りました: {name} / {name_e}")
+            it.infos.append(f"【要確認】物件名が長いので、減価償却の名称を短くしました(地名っぽいところから後ろを切った): {name} / {name_e}")
         built = _date(b.get("築年月"))
         warns = []
         price, br = b.get("売買代金"), b.get("建物比率")

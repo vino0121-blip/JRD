@@ -895,4 +895,8 @@ def test_asset_name_fits_16():
     assert fit_name("スパシエルクス光が丘", "", "　設備") == ("スパシエルクス光が丘　設備", False)
     long = "グランドメゾン東京都千代田区一番町レジデンス"
     n, cut = fit_name(long, "101", "　設備")
-    assert cut and n.endswith("101　設備") and len(n.encode("cp932")) <= 32
+    assert cut and n == "グランドメゾン101　設備"          # 地名っぽいところ(東京都〜)から後ろを切る
+    assert fit_name(long)[0] == "グランドメゾン"
+    # 地名がなくて長いときは後ろを切る
+    n2, cut2 = fit_name("アイウエオカキクケコサシスセソタチツテト", "", "　設備")
+    assert cut2 and n2.endswith("　設備") and len(n2.encode("cp932")) <= 32
