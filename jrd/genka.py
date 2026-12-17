@@ -54,6 +54,28 @@ def used_life(legal: int, built: dt.date | None, acquired: dt.date) -> tuple[int
     return max(2, life), f"中古(経過{months // 12}年{months % 12}月)"
 
 
+NAME_WIDTH = 32   # 名称は全角16文字まで(半角は0.5文字)
+
+
+def _width(t: str) -> int:
+    import unicodedata
+    return sum(2 if unicodedata.east_asian_width(c) in "FWA" else 1 for c in t)
+
+
+def fit_name(base: str, room: str = "", suffix: str = "") -> tuple[str, bool]:
+    """名称を全角16文字に収める。長いときは物件名の後ろを切る(部屋番号と「　設備」は残す)。(名称, 切ったか)"""
+    base = base.strip()
+    room_w, suf_w = _width(room), _width(suffix)
+    if _width(base) + room_w + suf_w <= NAME_WIDTH:
+        return base + room + suffix, False
+    out = ""
+    for c in base:
+        if _width(out + c) + room_w + suf_w > NAME_WIDTH:
+            break
+        out += c
+    return out + room + suffix, True
+
+
 def _date(v) -> dt.date | None:
     if isinstance(v, dt.datetime):
         return v.date()
@@ -84,7 +106,11 @@ def plan_assets(it: Irai, cfg: dict, new_person: bool = False) -> tuple[list[dic
                                f"【要確認】取得が{acq.year}年(前から持っている物件)。償却方法・期首帳簿価額を確認して手で入れる"])
             continue
         same = sum(1 for x in it.bukken if _s(x.get("物件名")) == _s(b.get("物件名")))
-        name = _s(b.get("物件名")) + (_s(b.get("部屋番号")) if same > 1 else "")   # 同じ建物が2室以上なら部屋番号も
+        room = _s(b.get("部屋番号")) if same > 1 else ""                    # 同じ建物が2室以上なら部屋番号も
+        name, cut = fit_name(_s(b.get("物件名")), room)
+        name_e, cut_e = fit_name(_s(b.get("物件名")), room, "　設備")       # 設備は全角空白1つ + 設備
+        if cut or cut_e:
+            it.infos.append(f"【要確認】物件名が長いので、減価償却の名称を全角16文字に切りました: {name} / {name_e}")
         built = _date(b.get("築年月"))
         warns = []
         price, br = b.get("売買代金"), b.get("建物比率")
@@ -124,7 +150,7 @@ def plan_assets(it: Irai, cfg: dict, new_person: bool = False) -> tuple[list[dic
         rows = [[it.folder, kname, kind_name, qty, unit, acq.strftime("%Y-%m"), cost, "定額法", life, rate(life),
                  months, f"{share:g}", int(cost * float(rate(life)) * months / 12 * share / 100), base, ""]
                 for kind_name, kname, cost, life in (("建物", name, body, life_b),
-                                                      ("建物附属設備", f"{name}　設備", equip, life_e))]
+                                                      ("建物附属設備", name_e, equip, life_e))]
         if ik:
             lump.append((name, acq, ik, share))
         for row in rows:

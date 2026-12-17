@@ -887,3 +887,12 @@ def test_input_assets_into_empty_rows(cfg):
     seg = log[third:log.index("KEYS ^{ENTER}", third)]
     assert "PASTE 一括償却資産" in seg and seg.count("KEYS {DOWN}") == 3   # 一覧を開いて 下2回で一括償却
     assert log.index("KEYS ^{ENTER}", third) < log.index("KEYS {ENTER}", log.index("KEYS {F5}", third))
+
+
+def test_asset_name_fits_16():
+    from jrd.genka import fit_name
+    assert fit_name("スパシエルクス光が丘") == ("スパシエルクス光が丘", False)
+    assert fit_name("スパシエルクス光が丘", "", "　設備") == ("スパシエルクス光が丘　設備", False)
+    long = "グランドメゾン東京都千代田区一番町レジデンス"
+    n, cut = fit_name(long, "101", "　設備")
+    assert cut and n.endswith("101　設備") and len(n.encode("cp932")) <= 32
