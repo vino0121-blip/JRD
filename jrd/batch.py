@@ -125,6 +125,8 @@ def run_batch(cfg: Config, only_folders: list[str] | None = None, year: int | No
             _, report = plan_assets(it, gcfg, new_person=(carry == "なし"))
             genka_list.extend(report)
             bad = [f"{r[1]}({r[-1]})" for r in report if r[-1]]
+            # 事業専用割合は画面に入れない(100%のまま)ので、100%でない資産は手で直す
+            bad += [f"{r[1]}(事業専用割合{r[11]}%を手で入れる)" for r in report if not r[-1] and r[11] not in ("", "100")]
             if bad and code:
                 # 計算できない・昔に取得などの資産は画面に入れないので、印刷せず要確認に出す
                 no_print.setdefault(code, []).append("減価償却の資産を確認: " + "・".join(bad))
