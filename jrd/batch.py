@@ -21,7 +21,7 @@ LIST_HEADER = ["フォルダ", "ファイル", "事業者コード", "コード�
                "賃貸料", "礼金・更新料", "租税公課", "損害保険料", "修繕費", "借入金利子", "管理費", "交通費・雑費", "旅費交通費", "土地等の負債の利子",
                "CSV出力", "警告", "お知らせ", "依頼の種類"]
 PLAN_HEADER = ["顧客コード", "氏名", "決算書キー", "繰越有無", "フォルダ", "ファイル", "依頼の種類", "提出用フォルダ",
-               "基本情報の空欄", "印刷しない理由"]
+               "基本情報の空欄", "印刷しない理由", "物件数"]
 
 
 def _code_map(cfg: Config) -> dict[str, str]:
@@ -137,7 +137,7 @@ def run_batch(cfg: Config, only_folders: list[str] | None = None, year: int | No
         if code and not warns and it.bukken:
             plan.append([code, it.name, "blue" if it.is_blue else "shushi", carry, folder, str(path),
                          kind_of(folder), submit_dir(folder), blanks.get(code, ""),
-                         " / ".join(no_print.get(code, []))])
+                         " / ".join(no_print.get(code, [])), len(it.bukken)])
 
     # 翌期繰越する人: 今年の依頼書があって、達人に前の年のデータがある人(個人コード順。達人の一覧と同じ並び)
     kuri = sorted({(r[2], r[4], r[5]) for r in lst if r[2] and r[6] == "あり"})

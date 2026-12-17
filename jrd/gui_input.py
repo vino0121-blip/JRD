@@ -39,6 +39,7 @@ class RunResult:
     aborted: str | None = None
 
 
+PROFIT = object()   # 所得がプラスのときだけ押す欄の印
 READ = "<画面の値を読む>"
 
 
@@ -88,6 +89,9 @@ def precheck(cfg: Config, form: dict, row: dict, carry: bool) -> list[tuple[dict
     for f in form["fields"]:
         if "read" in f:   # 画面の値を読む欄(減価償却費など)。入力はしない
             vals.append((f, READ))
+            continue
+        if f.get("when_profit"):   # 所得がプラスのときだけ steps を押す欄(青色申告特別控除額)
+            vals.append((f, PROFIT))
             continue
         if "text" in f:   # 科目名など決まった文字(金額があるときだけ)。金額がなければ Insert で消す(前年の科目を残さない)
             dep = f.get("only_if")
@@ -223,7 +227,7 @@ def note_unprinted(cfg: Config, pid: str, name: str, kind: str, blank: str, pdf_
 
 def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, name: str, carry: bool,
                  opts: RunOptions, tables=(), kind: str = "", pdf_dir: str = "", no_print: str = "",
-                 assets=()) -> str:
+                 assets=(), n_bukken: int = 0) -> str:
     app = cfg.kessan["app"]
     ctx = {"id": pid, "name": name.replace("\u3000", "").replace(" ", ""),
            "import_dir": import_dir_of(cfg, pid)}
@@ -240,6 +244,7 @@ def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, nam
         run_steps(driver, form.get("back_to_page1"), ctx)
     run_steps(driver, form.get("goto_form"), ctx)
     reads: dict = {}
+    extra_no_print: list[str] = []
     for f, v in vals:
         for _ in range(int(f.get("tabs_before", 1))):
             driver.keys(app.get("next_key", "{TAB}"))   # 次の欄へ(達人の決算書は Enter)
@@ -247,6 +252,17 @@ def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, nam
             got = driver.copy_value()
             reads[f["read"]] = _read_yen(got)
             driver.note(f"欄 {f['name']}: 読んだ値 {reads[f['read']]}")
+            continue
+        if v is PROFIT:
+            # ⑲(差引金額)がプラスの人だけ、青色申告特別控除額(10万円)を入れる。⑲ = 収入 − 経費 − 減価償却費
+            inc = income_before_land(form, row, reads)
+            driver.note(f"所得金額(計算) {inc} → 青色申告特別控除額 {'入れる' if inc and inc > 0 else '入れない'}")
+            if inc is None:
+                driver.stop(f"{pid}: 所得金額を計算できない(画面の値を読めなかった)ので、青色申告特別控除額の前で止めます")
+            elif inc > 0:
+                run_steps(driver, f["steps"], ctx)
+                if n_bukken >= int(f.get("check_bukken", 8)):
+                    extra_no_print.append(f"物件が{n_bukken}件で所得がプラス(青色申告特別控除額は10万円で入れた。65万円にできるか確認)")
             continue
         if f.get("when_loss"):
             lc = form.get("loss_check") or {}
@@ -282,6 +298,7 @@ def input_person(cfg: Config, driver, form: dict, vals, row: dict, pid: str, nam
         status = "done"
     if not opts.skip_save:
         run_steps(driver, form.get("save"), ctx)
+        no_print = " / ".join(x for x in [no_print, *extra_no_print] if x)
         if no_print:
             # 基本情報が足りない・自治体でない寄付先がある人など: 印刷はしない。印刷用のフォルダだけ作って、
             # 要確認の一覧に書く。ステータスは付けない
@@ -497,7 +514,7 @@ def run(cfg: Config, driver, opts: RunOptions) -> RunResult:
         try:
             status = input_person(cfg, driver, form, vals, row, pid, name, carry, opts, tables,
                                   r.get("依頼の種類", ""), r.get("提出用フォルダ", ""), r.get("印刷しない理由", ""),
-                                  assets_by_folder.get(r.get("フォルダ", ""), []))
+                                  assets_by_folder.get(r.get("フォルダ", ""), []), int(r.get("物件数") or 0))
             prog.record(pid, status, name=name, kind=r["決算書キー"], carry=r["繰越有無"],
                         seconds=round(time.time() - t0, 1))
             (res.done if status == "done" else res.unverified).append(pid)

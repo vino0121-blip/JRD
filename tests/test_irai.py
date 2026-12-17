@@ -901,3 +901,37 @@ def test_asset_name_fits_16():
     n2, cut2 = fit_name("アイウエオカキクケコサシスセソタチツテト", "", "　設備")
     assert cut2 and n2.endswith("　設備") and len(n2) == 16
     assert fit_name("ABCDEFGHIJKLMNOPQR")[0] == "ABCDEFGHIJKLMNOP"   # 半角も1文字
+
+
+def _blue_deduction_pressed(log) -> bool:
+    """1ページ目(最後の帳票切替のあと)で、スペース → Enter(青色申告特別控除額)を押したか。"""
+    i = max(j for j, x in enumerate(log) if x == "WAIT_TITLE 帳票切替")
+    tail = log[i:]
+    return any(tail[k] == "KEYS  " and tail[k + 2] == "KEYS {ENTER}" for k in range(len(tail) - 2))
+
+
+def test_blue_deduction_only_when_profit(cfg):
+    """⑲がプラスの人だけ青色申告特別控除額(スペース → Enter で10万円)。物件8件以上なら要確認(印刷しない)。"""
+    run_batch(cfg)
+    d = DryRunDriver(copied=["0"])                 # 減価償却費0 → 黒字 → 入れる
+    run(cfg, d, RunOptions(only={"5000000001"}))
+    assert _blue_deduction_pressed(d.log)
+    d = DryRunDriver(copied=["99,999,999"])        # 赤字 → 入れない
+    run(cfg, d, RunOptions(only={"5000000001"}, retry={"5000000001"}, progress_file="p2.jsonl"))
+    assert not _blue_deduction_pressed(d.log)
+    # 物件8件以上で黒字 → 10万円で入れて、要確認(印刷しない)
+    path = cfg.out_dir / "plan.csv"
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.DictReader(f))
+    for r in rows:
+        r["物件数"] = "8"
+        r["印刷しない理由"] = r["基本情報の空欄"] = ""
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.DictWriter(f, list(rows[0].keys()), lineterminator="\r\n")
+        w.writeheader()
+        w.writerows(rows)
+    d = DryRunDriver(copied=["0"])
+    run(cfg, d, RunOptions(only={"5000000001"}, retry={"5000000001"}, progress_file="p3.jsonl"))
+    assert _blue_deduction_pressed(d.log) and not any(x.startswith("SAVE_PDF") for x in d.log)
+    with open(cfg.out_dir / "要確認_印刷していない人.csv", encoding="utf-8-sig") as f:
+        assert "物件が8件" in list(csv.DictReader(f))[0]["理由"]
