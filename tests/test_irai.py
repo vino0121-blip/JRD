@@ -986,7 +986,12 @@ def test_zeirishi_basic_window_slow(cfg):
     """基本情報の登録が出ないとき、業務メニューが前にあればもう一度 Enter。"""
     from jrd.zeirishi import run_zeirishi
     t = "所得税の達人(令和07年分版) for Cube － [5000000001 架空　太郎 令和 7年分 確定(一般) 白色]"
-    dr = DryRunDriver()
+    class Dr(DryRunDriver):
+        def is_shown(self, title):          # 1回目だけ「業務メニューが前にある」(あとで閉じるときは消える)
+            r = super().is_shown(title)
+            self.shown = set()
+            return r
+    dr = Dr()
     dr.app_titles = [t]
     dr.fail_titles = ["基本情報の登録"]
     dr.shown = {"業務メニュー"}
