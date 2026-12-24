@@ -95,7 +95,7 @@ class DryRunDriver:
 
     def is_shown(self, title: str) -> bool:
         self.log.append(f"IS_SHOWN {title}")
-        return False
+        return title in getattr(self, "shown", ())   # 試し用: shown に入れた画面は見えていることにする
 
     def paste(self, text: str):
         self.check_abort()

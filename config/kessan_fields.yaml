@@ -607,10 +607,16 @@ zeirishi:
     - {if_title: *ver, then_keys: "{ENTER}"}
     - {wait_title: 業務メニュー, timeout: 30}
     - {wait: 1.5}
-  change:                 # 基本情報の登録 → 税理士情報タブ → F3(税理士一覧)→ 下2回 → Enter → Ctrl+Enter
+  open_basic:             # 業務メニューで Enter(開いた直後は「基本情報の登録」が選ばれている)
     - {click_title: true}
-    - {keys: "{ENTER}"}                    # 開いた直後は「基本情報の登録」が選ばれている
-    - {wait_title: 基本情報の登録, timeout: 20}
+    - {keys: "{ENTER}"}
+  # ここでプログラムが「基本情報の登録」を待つ。後ろに隠れていたら前に出す。
+  # basic_timeout 秒たっても出なければ、業務メニューがまだ前にあるときだけ open_basic をもう一度(最大 basic_retry 回)
+  basic_title: 基本情報の登録
+  basic_timeout: 30
+  basic_retry: 2
+  change:                 # 基本情報の登録 → 税理士情報タブ → F3(税理士一覧)→ 下2回 → Enter → Ctrl+Enter
+    - {click_title: true}                  # キーが届くように、基本情報の画面のタイトルをクリック
     - {wait: 1.5}
     - {click: [377, 90], size: [1018, 758]}   # 「税理士情報」タブ【要確認: 位置】
     - {wait: 1.0}

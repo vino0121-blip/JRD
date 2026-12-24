@@ -44,10 +44,34 @@ def _close(driver, z: dict, save: bool):
     run_steps(driver, z["close_end"], {})
 
 
+def _open_basic(driver, z: dict, code: str):
+    """業務メニューで Enter → 基本情報の登録が出るまで待つ。
+    出るのが遅い・後ろに隠れることがあるので、名前がちょうど同じ画面を探して前に出しながら待つ。
+    それでも出ず、業務メニューが前にあるまま(Enter が届いていない)なら、もう一度 Enter。"""
+    title = z.get("basic_title", "基本情報の登録")
+    tries = int(z.get("basic_retry", 2)) + 1
+    for n in range(tries):
+        run_steps(driver, z["open_basic"], {})
+        try:
+            driver.wait_title(title, float(z.get("basic_timeout", 30)), True)
+            return
+        except Abort:
+            driver.check_abort()
+            if n + 1 >= tries:
+                raise Abort(f"{code}: 基本情報の登録の画面が出ません")
+            if driver.is_shown(title):          # 出てはいる(前に出せないだけ)→ もう少し待つ
+                driver.wait_title(title, 60, True)
+                return
+            if not driver.is_shown("業務メニュー"):
+                raise Abort(f"{code}: 基本情報の登録も業務メニューも見えません。画面を見てください")
+            driver.note(f"{code}: 基本情報の登録が出ないので、もう一度 Enter")
+
+
 def _change(cfg: Config, driver, z: dict, code: str, year: str):
     """基本情報 → 税理士情報タブ → F3 → 下2 → Enter → Ctrl+Enter。
     F3 のあと税理士一覧が出ない(たまにエラーが出る)ときは、Enter → Esc → 保存しないで閉じて、同じ人を開き直す。"""
     for n in range(int(z.get("retry_max", 3)) + 1):
+        _open_basic(driver, z, code)
         run_steps(driver, z["change"], {})
         try:
             driver.wait_title(z.get("list_title", "税理士一覧"), float(z.get("list_timeout", 60)), True)

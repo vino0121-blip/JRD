@@ -980,3 +980,21 @@ def test_zeirishi_retry_when_list_fails(cfg):
     dr2.fail_titles = ["税理士一覧"]
     with pytest.raises(Abort):
         run_zeirishi(cfg, dr2, limit=1)
+
+
+def test_zeirishi_basic_window_slow(cfg):
+    """基本情報の登録が出ないとき、業務メニューが前にあればもう一度 Enter。"""
+    from jrd.zeirishi import run_zeirishi
+    t = "所得税の達人(令和07年分版) for Cube － [5000000001 架空　太郎 令和 7年分 確定(一般) 白色]"
+    dr = DryRunDriver()
+    dr.app_titles = [t]
+    dr.fail_titles = ["基本情報の登録"]
+    dr.shown = {"業務メニュー"}
+    assert run_zeirishi(cfg, dr, limit=1)["変更した人数"] == 1
+    assert dr.log.count("WAIT_TITLE 基本情報の登録") == 2
+    # 何も見えない → 止める
+    dr2 = DryRunDriver()
+    dr2.app_titles = [t]
+    dr2.fail_titles = ["基本情報の登録"]
+    with pytest.raises(Abort):
+        run_zeirishi(cfg, dr2, limit=1)
