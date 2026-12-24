@@ -1,0 +1,77 @@
+"""税理士情報の一括変更(令和7年分のデータ。繰越の前に、新しい税理士にしておく)。
+
+達人の「開く」で 5 を押すと、5 から始まる人の先頭に行く。1人ずつ:
+  開く → (データを開きますか → OK) → 業務メニュー → 基本情報の登録 → 税理士情報タブ
+  → F3(税理士一覧)→ 下2回 → Enter → Ctrl+Enter(確定)
+次の人は 開く →「保存しますか」→ はい(ステータスはそのまま)→ 下1回 → Enter。
+開いたデータは本体の画面の名前([5000000000 氏名 令和 7年分 …])で確かめる。
+5 で始まらない人・前の人と同じ人(一覧の最後)が開いたら終わる。
+済んだ人は out/税理士変更_記録.csv に書く。途中で止まったら --skip で済んだ人数を飛ばしてやり直す。
+"""
+from __future__ import annotations
+
+import csv
+import datetime as dt
+import re
+
+from .common import Config
+from .drivers import Abort
+from .gui_input import run_steps
+
+LOG = "税理士変更_記録.csv"
+TITLE_RE = re.compile(r"\[(\d+)\s.*?(令和|平成)\s*(\d+)年分")
+
+
+def parse_title(t: str) -> tuple[str, str]:
+    """本体の画面の名前から (個人コード, 年分)。読めなければ ("", "")。"""
+    m = TITLE_RE.search(t or "")
+    return (m.group(1), f"{m.group(2)}{int(m.group(3))}年分") if m else ("", "")
+
+
+def _log(cfg: Config, code: str, year: str, result: str):
+    path = cfg.out_dir / LOG
+    new = not path.exists()
+    with open(path, "a", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f, lineterminator="\r\n")
+        if new:
+            w.writerow(["日時", "個人コード", "年分", "結果"])
+        w.writerow([dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), code, year, result])
+
+
+def _close(driver, z: dict, save: bool):
+    run_steps(driver, z["close"], {})
+    driver.keys("%y" if save else "%n")              # はい = 保存して閉じる / いいえ = 保存しないで閉じる
+    run_steps(driver, z["close_end"], {})
+
+
+def run_zeirishi(cfg: Config, driver, skip: int = 0, limit: int | None = None, prefix: str = "5") -> dict:
+    z = cfg.kessan["zeirishi"]
+    done, prev = 0, ""
+    first = True
+    while limit is None or done < limit:
+        if first:
+            # 1人目: 開く → 5 → (飛ばす人数だけ下) → Enter
+            run_steps(driver, z["open_first"], {"skip": skip})
+            if skip:
+                driver.keys(f"{{DOWN {skip}}}")
+            driver.keys("{ENTER}")
+        else:
+            run_steps(driver, z["open_next"], {})   # 開く →「保存しますか」→ はい → 下1回 → Enter
+        first = False
+        run_steps(driver, z["after_open"], {})       # データを開きますか → OK → 業務メニュー
+        code, year = parse_title(driver.app_title())
+        if not code:
+            raise Abort("開いたデータの個人コードが読めません。画面を見てください")
+        if not code.startswith(prefix) or code == prev:
+            # 一覧の最後まで来た(5 で始まらない人・同じ人がまた開いた)。何も変えずに、保存しないで閉じる
+            _close(driver, z, save=False)
+            _log(cfg, code, year, "終わり(変えていない)")
+            break
+        driver.note(f"税理士変更: {code} {year}")
+        run_steps(driver, z["change"], {})          # 基本情報 → 税理士情報タブ → F3 → 下2 → Enter → Ctrl+Enter
+        _log(cfg, code, year, "変更")
+        prev = code
+        done += 1
+    else:
+        _close(driver, z, save=True)                 # 人数の上限まで来たら、最後の人を保存して閉じる
+    return {"変更した人数": done, "最後の人": prev}

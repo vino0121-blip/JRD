@@ -13,7 +13,7 @@
 
 app:
   # 前面に来てよい画面の名前。これ以外(Excelやブラウザなど)が前面に来たら即停止する
-  window_title_re: "^(所得税の達人.*|開く|新規作成|事業者一覧|業務メニュー|帳票の一括印刷|決算書・内訳書の一覧|減価償却資産の登録|帳票設定|データのインポート|帳票データのインポート|インポート対象フォルダの指定|インポートファイルの選択|減価償却資産の登録)$"
+  window_title_re: "^(所得税の達人.*|開く|新規作成|事業者一覧|業務メニュー|帳票の一括印刷|決算書・内訳書の一覧|減価償却資産の登録|帳票設定|データのインポート|帳票データのインポート|インポート対象フォルダの指定|インポートファイルの選択|減価償却資産の登録|基本情報の登録|税理士一覧)$"
   app_title_re: "^所得税の達人.*"         # 達人の本体の画面(起動の確認に使う)
   # 速さ(速すぎると Citrix で取りこぼして変になる)。おかしいときは大きくする
   key_pause: 0.05                        # 1文字ごとの間(秒)
@@ -574,3 +574,66 @@ shushi:                   # 収支内訳書(不動産所得用)
       - {wait_stable: 帳票の一括印刷, seconds: 3, timeout: 300, blockers: [*ver]}   # 印刷が終わって、上に何も出ていない状態が3秒続くまで
       - {wait: 1.0}
       - {keys: "{F2}"}
+
+# 税理士情報の一括変更(python -m jrd zeirishi)。令和7年分のデータを、5から始まる人全員、新しい税理士に。
+zeirishi:
+  open_first:             # 1人目: ファイル → 開く → 5(5から始まる人の先頭へ)
+    - {keys: "%f"}
+    - {keys: "o"}
+    - {wait_title: [開く, *ver], timeout: 20}
+    - {if_title: *ver, then_keys: "%y"}    # 前のデータが開いていたら「保存しますか」→ はい
+    - {wait_title: 開く, timeout: 20}
+    - {wait: 1.0}
+    - {type: "5"}
+    - {wait: 1.0}
+  open_next:              # 2人目から: 業務メニューを閉じて 開く →「保存しますか」→ はい → 下1回 → Enter
+    - {wait_stable: 業務メニュー, seconds: 1, timeout: 60, blockers: [*ver]}
+    - {click_title: true}
+    - {keys: "{ESC}"}                      # 業務メニューを閉じる(ファイルメニューは本体にある)
+    - {wait_gone: 業務メニュー, timeout: 20}
+    - {wait_title: for Cube, timeout: 20}
+    - {wait: 0.5}
+    - {keys: "%f"}
+    - {keys: "o"}
+    - {wait_title: *ver, exact: true, timeout: 20}   # 「現在データは開かれています。編集中のデータを保存します」
+    - {wait: 0.5}
+    - {keys: "%y"}                         # はい(ステータスは今のまま)
+    - {wait_title: 開く, exact: true, timeout: 60}
+    - {wait: 2.0}                          # 一覧が出て、前に開いた人が選ばれた状態になるまで待つ
+    - {keys: "{DOWN}"}                     # 前の人の次
+    - {keys: "{ENTER}"}
+  after_open:             # 「選択されたデータを開きます…」が出たら OK(出ない人もいる)→ 業務メニュー
+    - {wait_title: [業務メニュー, *ver], timeout: 30}
+    - {if_title: *ver, then_keys: "{ENTER}"}
+    - {wait_title: 業務メニュー, timeout: 30}
+    - {wait: 1.5}
+  change:                 # 基本情報の登録 → 税理士情報タブ → F3(税理士一覧)→ 下2回 → Enter → Ctrl+Enter
+    - {click_title: true}
+    - {keys: "{ENTER}"}                    # 開いた直後は「基本情報の登録」が選ばれている
+    - {wait_title: 基本情報の登録, timeout: 20}
+    - {wait: 1.5}
+    - {click: [377, 90], size: [1018, 758]}   # 「税理士情報」タブ【要確認: 位置】
+    - {wait: 1.0}
+    - {keys: "{F3}"}                       # 税理士一覧
+    - {wait: 2.0}
+    - {keys: "{DOWN}", repeat: 2}          # 新しい税理士(上から3番目)
+    - {keys: "{ENTER}"}
+    - {wait: 1.0}
+    - {keys: "^{ENTER}"}                   # 確定
+    - {wait_gone: 基本情報の登録, timeout: 20}
+    - {wait_title: 業務メニュー, timeout: 20}
+    - {wait: 1.0}
+  close:                  # 最後: 業務メニューを閉じて、データを閉じる(ステータスはそのまま)
+    - {wait_stable: 業務メニュー, seconds: 1, timeout: 60, blockers: [*ver]}
+    - {click_title: true}
+    - {keys: "{ESC}"}
+    - {wait_gone: 業務メニュー, timeout: 20}
+    - {wait_title: for Cube, timeout: 20}
+    - {wait: 0.5}
+    - {keys: "%f"}
+    - {keys: "c"}                          # データを閉じる(C)
+    - {wait_title: *ver, exact: true, timeout: 20}
+    - {wait: 0.5}
+    # ここで プログラムが はい(変えた人)か いいえ(変えていない人・保存しない)を押す
+  close_end:
+    - {wait_gone: *ver, timeout: 60}

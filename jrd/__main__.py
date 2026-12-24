@@ -29,6 +29,11 @@ def main(argv=None) -> int:
     sub.add_parser("status")
     w = sub.add_parser("where", help="マウスの位置を、前面の画面の左上からの位置で表示する(クリック位置の確認用)")
     w.add_argument("--seconds", type=int, default=30)
+    zr = sub.add_parser("zeirishi", help="令和7年分のデータの税理士情報を、5から始まる人全員、新しい税理士に変える")
+    zr.add_argument("--skip", type=int, default=0, help="一覧の先頭から何人飛ばすか(途中で止まったとき、変更済みの人数)")
+    zr.add_argument("--limit", type=int, help="何人で止めるか(試し用)")
+    zr.add_argument("--dry-run", action="store_true", help="キーを押さず、押す予定のキーを表示する")
+    zr.add_argument("--start-delay", type=float, default=5)
     cr = sub.add_parser("checkrow", help="達人の表で今いる行(水色)が空かどうかを、画面のキャプチャで調べる(確認用)")
     cr.add_argument("--seconds", type=int, default=5, help="何秒後に調べるか(そのあいだに達人を前に出す)")
     g = sub.add_parser("input")
@@ -52,6 +57,8 @@ def main(argv=None) -> int:
             print(json.dumps(Progress(cfg.out_dir / "progress.jsonl").summary(), ensure_ascii=False, indent=2))
         elif a.cmd == "where":
             return where(a.seconds)
+        elif a.cmd == "zeirishi":
+            return run_zeirishi_cmd(cfg, a)
         elif a.cmd == "checkrow":
             return checkrow(cfg, a.seconds)
         elif a.cmd == "input":
@@ -108,6 +115,43 @@ def checkrow(cfg: Config, seconds: int) -> int:  # pragma: no cover - Windows �
         print(f"水色の行が見つかりません(キャプチャ: {path})")
     else:
         print(f"{'空の行です' if empty else '使っている行です'}(行の位置 {box}、字の点 {n}) キャプチャ: {path}")
+    return 0
+
+
+def run_zeirishi_cmd(cfg: Config, a) -> int:
+    import time
+
+    from .drivers import Abort, DryRunDriver, WindowsDriver
+    from .zeirishi import run_zeirishi
+    stop = cfg.out_dir / "STOP"
+    if stop.exists():
+        print("out/STOP があります。削除してから実行してください", file=sys.stderr)
+        return 2
+    if a.dry_run:
+        driver = DryRunDriver(stop)
+        # 試しでは架空の2人と、一覧の終わり(5で始まらない人)が開いたことにする
+        driver.app_titles = [f"所得税の達人(令和07年分版) for Cube － [{c} 架空 令和 7年分 確定(一般) 白色]"
+                             for c in ("5000000001", "5000000002", "6000000001")]
+    else:
+        if sys.platform != "win32":
+            print("Windows でのみ使えます(--dry-run は可)", file=sys.stderr)
+            return 2
+        app = cfg.kessan["app"]
+        driver = WindowsDriver(app["window_title_re"], stop, key_pause=float(app.get("key_pause", 0.05)),
+                               app_title_re=app.get("app_title_re", "^所得税の達人.*"),
+                               step_pause=float(app.get("step_pause", 0.3)))
+        print(f"{a.start_delay}秒後に始めます。所得税の達人(令和7年分版)の本体の画面を前に出してください。"
+              "止めるときはマウスを画面の左上隅へ。")
+        time.sleep(a.start_delay)
+    try:
+        res = run_zeirishi(cfg, driver, skip=a.skip, limit=a.limit)
+    except Abort as e:
+        print(f"停止: {e}\n済んだ人は out/税理士変更_記録.csv を見てください。"
+              "やり直すときは、画面を確かめてから --skip <済んだ人数> を付けて動かします")
+        return 1
+    if a.dry_run:
+        print("\n".join(driver.log))
+    print(json.dumps(res, ensure_ascii=False))
     return 0
 
 

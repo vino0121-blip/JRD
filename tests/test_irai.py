@@ -935,3 +935,29 @@ def test_blue_deduction_only_when_profit(cfg):
     assert _blue_deduction_pressed(d.log) and not any(x.startswith("SAVE_PDF") for x in d.log)
     with open(cfg.out_dir / "要確認_印刷していない人.csv", encoding="utf-8-sig") as f:
         assert "物件が8件" in list(csv.DictReader(f))[0]["理由"]
+
+
+def test_zeirishi_change_all_5(cfg):
+    """税理士の一括変更: 5の先頭から1人ずつ開いて変える。5で始まらない人・同じ人が開いたら終わる。"""
+    from jrd.zeirishi import parse_title, run_zeirishi
+    t = "所得税の達人(令和07年分版) for Cube － [5000000001 架空　太郎 令和 7年分 確定(一般) 白色] - \\\\リモート"
+    assert parse_title(t) == ("5000000001", "令和7年分")
+    dr = DryRunDriver()
+    dr.app_titles = [t, t.replace("5000000001", "5000000003"), t.replace("5000000001", "5000000003")]
+    res = run_zeirishi(cfg, dr)
+    assert res["変更した人数"] == 2 and res["最後の人"] == "5000000003"
+    assert dr.log.count("KEYS {F3}") == 2 and dr.log.count("KEYS ^{ENTER}") == 2
+    assert dr.log.index("TYPE 5") < dr.log.index("KEYS {F3}")
+    assert dr.log.index("KEYS c") < len(dr.log) - 1 and "KEYS %n" in dr.log   # 最後は保存しないで閉じる
+    with open(cfg.out_dir / "税理士変更_記録.csv", encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+    assert [r["結果"] for r in rows] == ["変更", "変更", "終わり(変えていない)"]
+    # 途中から: --skip 10 は 5 のあと下10回
+    dr2 = DryRunDriver()
+    dr2.app_titles = [t.replace("5000000001", "6000000001")]
+    assert run_zeirishi(cfg, dr2, skip=10)["変更した人数"] == 0 and "KEYS {DOWN 10}" in dr2.log
+    # --limit 1: 1人変えたら、保存して閉じる
+    dr3 = DryRunDriver()
+    dr3.app_titles = [t]
+    assert run_zeirishi(cfg, dr3, limit=1)["変更した人数"] == 1
+    assert dr3.log.index("KEYS c") < dr3.log.index("KEYS %y", dr3.log.index("KEYS c"))

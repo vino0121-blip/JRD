@@ -149,3 +149,15 @@ python -m jrd input --dry-run --kind blue --carry あり --limit 1
 ```bash
 python -m pytest -q
 ```
+
+## 税理士情報の一括変更(令和7年分のデータ)
+
+所得税の達人(令和7年分版)で、5から始まる人全員の 基本情報 → 税理士情報 を、税理士一覧の上から3番目に変えます。
+
+```
+python -m jrd zeirishi --limit 1     # まず1人で試す
+python -m jrd zeirishi               # 全員
+python -m jrd zeirishi --skip 120    # 途中で止まったら、済んだ人数を飛ばして続きから
+```
+
+済んだ人は `out/税理士変更_記録.csv` に残ります。ステータスはそのまま保存します。

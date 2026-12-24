@@ -107,6 +107,12 @@ class DryRunDriver:
         self.check_abort()
         self.log.append("FRONT_APP")
 
+    def app_title(self) -> str:
+        """試しでは app_titles に並べた名前を順に返す。"""
+        t = self.app_titles.pop(0) if getattr(self, "app_titles", None) else ""
+        self.log.append(f"APP_TITLE {t}")
+        return t
+
     def split_pdf(self, src: Path, names: list[Path], delete_src: bool = False):
         self.log.append(f"SPLIT_PDF {src.name} -> {', '.join(n.name for n in names)}")
 
@@ -401,6 +407,11 @@ class WindowsDriver:  # pragma: no cover - Windows 上でのみ動作
                 raise Abort("STOP ファイルがあるため停止")
         self._log(f"止めた(「{part}」が出ない)")
         raise Abort(f"「{'」か「'.join(parts)}」の画面が出ません(いまの画面: '{self._foreground_title()}')")
+
+    def app_title(self) -> str:
+        """達人の本体の画面(名前に「for Cube」)の名前。開いているデータの個人コード・年分が入っている。"""
+        h = self._find_hwnd_containing("for Cube")
+        return self._title_of(h) if h else ""
 
     def front_app(self, part: str = "for Cube"):
         """達人の本体の画面(名前に「所得税の達人」と part が入っている)を前に出す。
