@@ -989,7 +989,8 @@ def test_zeirishi_basic_window_slow(cfg):
     class Dr(DryRunDriver):
         def is_shown(self, title):          # 1回目だけ「業務メニューが前にある」(あとで閉じるときは消える)
             r = super().is_shown(title)
-            self.shown = set()
+            if r:
+                self.shown = set()
             return r
     dr = Dr()
     dr.app_titles = [t]
