@@ -16,7 +16,7 @@ from make_dummy_irai import make_one  # noqa: E402
 
 from jrd.batch import run_batch  # noqa: E402
 from jrd.common import Config, KEEP, resolve, to_yen  # noqa: E402
-from jrd.drivers import DryRunDriver  # noqa: E402
+from jrd.drivers import Abort, DryRunDriver  # noqa: E402
 from jrd.gui_input import RunOptions, run  # noqa: E402
 from jrd.irai import find_irai_files, read_irai, wareki  # noqa: E402
 
@@ -961,3 +961,22 @@ def test_zeirishi_change_all_5(cfg):
     dr3.app_titles = [t]
     assert run_zeirishi(cfg, dr3, limit=1)["変更した人数"] == 1
     assert dr3.log.index("KEYS c") < dr3.log.index("KEYS %y", dr3.log.index("KEYS c"))
+
+
+def test_zeirishi_retry_when_list_fails(cfg):
+    """F3 のあと税理士一覧が出ないときは Enter → Esc → 保存しないで閉じて、同じ人を開き直す。"""
+    from jrd.zeirishi import run_zeirishi
+    t = "所得税の達人(令和07年分版) for Cube － [5000000001 架空　太郎 令和 7年分 確定(一般) 白色]"
+    dr = DryRunDriver()
+    dr.app_titles = [t, t]                     # 1回目と、開き直したあと
+    dr.fail_titles = ["税理士一覧"]
+    assert run_zeirishi(cfg, dr, limit=1)["変更した人数"] == 1
+    assert dr.log.count("KEYS {F3}") == 2 and dr.log.count("KEYS %n") == 1
+    i = dr.log.index("KEYS %n")
+    assert "KEYS {DOWN}" not in dr.log[i:i + 12]                # 同じ人なので下には動かない
+    # 開き直したら別の人が開いた → 止める
+    dr2 = DryRunDriver()
+    dr2.app_titles = [t, t.replace("5000000001", "5000000002")]
+    dr2.fail_titles = ["税理士一覧"]
+    with pytest.raises(Abort):
+        run_zeirishi(cfg, dr2, limit=1)

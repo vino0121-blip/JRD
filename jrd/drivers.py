@@ -61,6 +61,10 @@ class DryRunDriver:
 
     def wait_title(self, part: str, timeout: float = 10, exact: bool = False):
         self.log.append(f"WAIT_TITLE {part}")
+        # 試し用: fail_titles に入れた画面は、1回ずつ「出なかった」ことにする
+        if part in getattr(self, "fail_titles", []):
+            self.fail_titles.remove(part)
+            raise Abort(f"「{part}」の画面が出ません")
 
     def title_is(self, title: str) -> bool:
         self.log.append(f"IF_TITLE {title}")

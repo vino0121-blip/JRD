@@ -615,7 +615,9 @@ zeirishi:
     - {click: [377, 90], size: [1018, 758]}   # 「税理士情報」タブ【要確認: 位置】
     - {wait: 1.0}
     - {keys: "{F3}"}                       # 税理士一覧
-    - {wait: 2.0}
+    # ここでプログラムが「税理士一覧」が出るのを待つ(60秒)。出なければ fail → 閉じて同じ人をやり直す
+  change_tail:
+    - {wait: 1.0}
     - {keys: "{DOWN}", repeat: 2}          # 新しい税理士(上から3番目)
     - {keys: "{ENTER}"}
     - {wait: 1.0}
@@ -623,6 +625,21 @@ zeirishi:
     - {wait_gone: 基本情報の登録, timeout: 20}
     - {wait_title: 業務メニュー, timeout: 20}
     - {wait: 1.0}
+  list_title: 税理士一覧
+  list_timeout: 60
+  retry_max: 3            # 同じ人で何回までやり直すか
+  fail:                   # F3 のあと税理士一覧が出ない(エラー): Enter 1回 → Esc 1回で 業務メニューに戻る
+    - {keys: "{ENTER}"}
+    - {wait: 1.0}
+    - {keys: "{ESC}"}
+    - {wait: 1.0}
+    - {wait_title: 業務メニュー, timeout: 30}
+  open_same:              # 閉じたあと同じ人をもう一度開く(開く画面は前の人が選ばれた状態なので、そのまま Enter)
+    - {keys: "%f"}
+    - {keys: "o"}
+    - {wait_title: 開く, exact: true, timeout: 60}
+    - {wait: 2.0}
+    - {keys: "{ENTER}"}
   close:                  # 最後: 業務メニューを閉じて、データを閉じる(ステータスはそのまま)
     - {wait_stable: 業務メニュー, seconds: 1, timeout: 60, blockers: [*ver]}
     - {click_title: true}

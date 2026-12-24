@@ -44,6 +44,31 @@ def _close(driver, z: dict, save: bool):
     run_steps(driver, z["close_end"], {})
 
 
+def _change(cfg: Config, driver, z: dict, code: str, year: str):
+    """基本情報 → 税理士情報タブ → F3 → 下2 → Enter → Ctrl+Enter。
+    F3 のあと税理士一覧が出ない(たまにエラーが出る)ときは、Enter → Esc → 保存しないで閉じて、同じ人を開き直す。"""
+    for n in range(int(z.get("retry_max", 3)) + 1):
+        run_steps(driver, z["change"], {})
+        try:
+            driver.wait_title(z.get("list_title", "税理士一覧"), float(z.get("list_timeout", 60)), True)
+        except Abort:
+            driver.check_abort()                   # STOP やマウス左上で止めたときは、そのまま止める
+            if n >= int(z.get("retry_max", 3)):
+                raise Abort(f"{code}: 税理士一覧が出ません({n + 1}回やり直しました)")
+            driver.note(f"{code}: 税理士一覧が出ないので、閉じてやり直します")
+            _log(cfg, code, year, "税理士一覧が出ない → やり直し")
+            run_steps(driver, z["fail"], {})
+            _close(driver, z, save=False)
+            run_steps(driver, z["open_same"], {})
+            run_steps(driver, z["after_open"], {})
+            again, _ = parse_title(driver.app_title())
+            if again != code:
+                raise Abort(f"{code} を開き直したつもりが、{again or '(読めない)'} が開きました。画面を見てください")
+            continue
+        run_steps(driver, z["change_tail"], {})
+        return
+
+
 def run_zeirishi(cfg: Config, driver, skip: int = 0, limit: int | None = None, prefix: str = "5") -> dict:
     z = cfg.kessan["zeirishi"]
     done, prev = 0, ""
@@ -68,7 +93,7 @@ def run_zeirishi(cfg: Config, driver, skip: int = 0, limit: int | None = None, p
             _log(cfg, code, year, "終わり(変えていない)")
             break
         driver.note(f"税理士変更: {code} {year}")
-        run_steps(driver, z["change"], {})          # 基本情報 → 税理士情報タブ → F3 → 下2 → Enter → Ctrl+Enter
+        _change(cfg, driver, z, code, year)
         _log(cfg, code, year, "変更")
         prev = code
         done += 1
